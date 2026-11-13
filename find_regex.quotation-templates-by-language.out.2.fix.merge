@@ -23435,7 +23435,7 @@ Page 741 Template:RQ:Atlantic: -------- begin text --------
 |issn        = 1072-7825
 |oclc        = 936540106
 |textparam   = 4
-|footer_archive_warning = 1
+|footer_archive_request = 1
 |copypage = 1
 |copyparams = author2,author3,author4,author5,authorlink2,authorlink3,authorlink4,authorlink5,quotee,url,archiveurl,archivedate,date,month,volume,issue,number,pageurl,column,columns,termlang,accessdate,article_series,note,origdate,year_published,month_published,series,format
 |allowparams = author,1,year,3,title,2,section,authorlink
@@ -58979,7 +58979,7 @@ Page 1349 Template:RQ:en:Christian Science Monitor: -------- begin text --------
 |issn            = 0882-7729
 |oclc            = 35351012
 |textparam       = 4
-|footer_archive_warning = 1
+|footer_archive_request = 1
 |copypage = 1
 |copyparams = origdate,author2,author3,author4,author5,author6,author7,authorlink,authorlink2,authorlink3,authorlink4,authorlink5,quotee,genre,url,url2,archiveurl,year,date_published,year_published,archivedate,volume,issue,pageurl,column,columns,titleurl,accessdate,termlang,nocolon,edition,issueurl,source,month,role,platform
 |allowparams     = author,1,title,2,section,date,3,authorlink
@@ -60538,7 +60538,7 @@ Page 1382 Template:RQ:en:CNN: -------- begin text --------
 |publisher       = w:Warner Bros. Discovery
 |date            = {{{date|{{{3|}}}}}}
 |textparam       = 4
-|footer_archive_warning = 1
+|footer_archive_request = 1
 |copyt           = 1
 |copypage = 1
 |copyparams = origdate,author2,author3,author4,author5,author6,author7,authorlink,authorlink2,authorlink3,authorlink4,authorlink5,quotee,genre,url,url2,archiveurl,year,date_published,year_published,archivedate,volume,issue,pageurl,column,columns,titleurl,accessdate,termlang,nocolon,source,speaker,issn,oclc,month,trans-title
@@ -68014,7 +68014,7 @@ Page 1510 Template:RQ:Daily Mail: -------- begin text --------
 |issn            = 0307-7578
 |oclc            = 795962808
 |textparam       = 4
-|footer_archive_warning = 1
+|footer_archive_request = 1
 |copypage = 1
 |copyparams = author2,author3,author4,author5,authorlink2,authorlink3,authorlink4,authorlink5,quotee,url,archiveurl,archivedate,volume,issue,pageurl,column,columns,accessdate,year,month,platform,edition,edition_plain,editor
 |allowparams     = author,1,title,2,section,date,3,authorlink
@@ -85582,7 +85582,7 @@ Page 1779 Template:RQ:Economist: -------- begin text --------
 |issn            = 0013-0613
 |oclc            = 1081684
 |textparam       = 3
-|footer_archive_warning = 1
+|footer_archive_request = 1
 |copypage = 1
 |copyparams = author,author2,author3,author4,author5,authorlink,authorlink2,authorlink3,authorlink4,authorlink5,quotee,url,archivedate,month,year,volume,issue,column,columns,pageurl,accessdate,article_series,number,termlang,start_date,series,nocolon,platform,edition
 |allowparams     = title,1,archiveurl,section,date,2
@@ -98343,7 +98343,7 @@ Page 1962 Template:RQ:FT: -------- begin text --------
 |issn            = 0307-1766
 |oclc            = 633208288
 |textparam       = 4
-|footer_archive_warning = 1
+|footer_archive_request = 1
 |copypage = 1
 |copyparams = author2,author3,author4,author5,authorlink2,authorlink3,authorlink4,authorlink5,quotee,url,archivedate,date,month,volume,issue,column,columns,pageurl,accessdate,format
 |allowparams     = author,1,title,2,archiveurl,section,year,3,edition
@@ -100239,7 +100239,7 @@ Page 1986 Template:RQ:G&M: -------- begin text --------
 |issn        = 0319-0714
 |oclc        = 6155622
 |textparam = 4
-|footer_archive_warning = 1
+|footer_archive_request = 1
 |copypage = 1
 |copyparams = author2,author3,author4,author5,authorlink2,authorlink3,authorlink4,authorlink5,url,archiveurl,archivedate,date,month,volume,issue,pageurl,column,quotee,accessdate,edition,volume_plain,editor,series,year_published
 |allowparams = author,1,title,2,section,year,3
@@ -107946,7 +107946,7 @@ Page 2145 Template:RQ:Guardian: -------- begin text --------
 |issn            = 0261-3077
 |oclc            = 229952407
 |textparam       = 4
-|footer_archive_warning = 1
+|footer_archive_request = 1
 |copyt           = 1
 |copypage = 1
 |copyparams = author2,author3,author4,author5,authorlink2,authorlink3,authorlink4,authorlink5,translator,quotee,year,url,archiveurl,archivedate,genre,volume,issue,pageurl,column,columns,compiler,termlang,accessdate,month,source,format,article_series,origtext,number,nocat,note,series,entry,year_published,titleurl,role,nocolon,origdate,edition
@@ -107974,7 +107974,7 @@ Page 2146 Template:RQ:Observer: -------- begin text --------
 |issn            = 0029-7712
 |oclc            = 50230244
 |textparam       = 4
-|footer_archive_warning = 1
+|footer_archive_request = 1
 |copypage = 1
 |copyparams = author2,author3,author4,author5,authorlink2,authorlink3,authorlink4,authorlink5,translator,quotee,url,archiveurl,archivedate,genre,volume,issue,pageurl,column,columns,accessdate,year,volume_plain,number,month,editor,edition,sectionurl,columnurl
 |allowparams     = author,authorlink,1,title,2,section,date,3
@@ -113587,7 +113587,7 @@ Page 2239 Template:RQ:Harper's: -------- begin text --------
 |issn        = 0017-789X
 |oclc        = 4532730
 |textparam = 3
-|footer_archive_warning = 1
+|footer_archive_request = 1
 |copypage = 1
 |copyparams = author,author2,author3,author4,author5,authorlink,authorlink2,authorlink3,authorlink4,authorlink5,quotee,url,archiveurl,archivedate,month,year,volume,issue,pageurl,column,number,editor,accessdate,coauthors
 |allowparams = title,1,section,date,2
@@ -127675,7 +127675,7 @@ Page 2441 Template:RQ:Independent: -------- begin text --------
 |issn            = 0951-9467
 |oclc            = 750496934
 |textparam       = 4
-|footer_archive_warning = 1
+|footer_archive_request = 1
 |copyt           = 1
 |copypage        = 1
 |copyparams = author2,author3,author4,author5,authorlink,authorlink2,authorlink3,authorlink4,authorlink5,editor,translator,quotee,url,url2,archiveurl,archivedate,origdate,date_published,genre,volume,issue,pageurl,column,columns,accessdate,month,title_plain,year,volume_plain,issueurl,format,number,origtext,entry
@@ -140311,7 +140311,7 @@ Page 2657 Template:RQ:LATimes: -------- begin text --------
 |issn            = 0458-3035
 |oclc            = 634549976
 |textparam       = 4
-|footer_archive_warning = 1
+|footer_archive_request = 1
 |copyt           = 1
 |copypage = 1
 |copyparams = author2,author3,author4,author5,authorlink2,authorlink3,authorlink4,authorlink5,quotee,url,archiveurl,archivedate,volume,issue,pageurl,column,columns,termlang,accessdate,month,year,editor,volume_plain,edition,date_published,origdate,others,genre,year_published
@@ -164949,7 +164949,7 @@ Page 3103 Template:RQ:National Post: -------- begin text --------
 |issn        = 1486-8008
 |oclc        = 1082482534
 |textparam = 4
-|footer_archive_warning = 1
+|footer_archive_request = 1
 |copypage = 1
 |copyparams = author2,author3,author4,author5,authorlink2,authorlink3,authorlink4,authorlink5,quotee,url,archiveurl,archivedate,date,month,volume,issue,pageurl,column,accessdate,platform,series,columns
 |allowparams = author,1,title,2,section,year,3
@@ -164977,7 +164977,7 @@ Page 3104 Template:RQ:en:National Public Radio: -------- begin text --------
 |publisher       = [[w:National Public Radio|National Public Radio]]
 |date            = {{{date|{{{3|}}}}}}
 |textparam       = 4
-|footer_archive_warning = 1
+|footer_archive_request = 1
 |copypage = 1
 |copyparams = origdate,author2,author3,author4,author5,author6,author7,authorlink,authorlink2,authorlink3,authorlink4,authorlink5,quotee,genre,url,url2,archiveurl,year,date_published,year_published,archivedate,volume,issue,pageurl,column,columns,titleurl,accessdate,termlang,nocolon,speaker,format
 |allowparams     = author,1,title,2,section,date,3,authorlink
@@ -165776,7 +165776,7 @@ Page 3112 Template:RQ:New York: -------- begin text --------
 |issn            = 0028-7369
 |oclc            = 1760010
 |textparam       = 4
-|footer_archive_warning = 1
+|footer_archive_request = 1
 |copyt           = 1
 |copypage = 1
 |copyparams = author,author2,author3,author4,author5,authorlink,authorlink2,authorlink3,authorlink4,authorlink5,quotee,editor,genre,url,archiveurl,archivedate,volume,issue,column,columns,pageurl,number,month,accessdate,year,series,platform,note,mainauthor,start_date
@@ -165824,7 +165824,7 @@ Page 3113 Template:RQ:en:New York Times: -------- begin text --------
 |issn            = 1553-8095
 |oclc            = 971436363
 |textparam       = 4
-|footer_archive_warning = 1
+|footer_archive_request = 1
 |copyt           = 1
 |allowparams     = author,1,title,2,section,date,3,lang
 |copypage        = 1
@@ -165851,7 +165851,7 @@ Page 3114 Template:RQ:New Yorker: -------- begin text --------
 |issn        = 0028-792X
 |oclc        = 320541675
 |textparam   = 4
-|footer_archive_warning = 1
+|footer_archive_request = 1
 |copypage = 1
 |copyparams = author2,author3,author4,author5,authorlink,authorlink2,authorlink3,authorlink4,authorlink5,quotee,url,archiveurl,archivedate,accessdate,date,date_published,month,volume,issue,pageurl,pages,column,termlang,number,platform,genre,start_date,columns,editor,year_published,titleurl
 |allowparams = author,1,title,2,year,3,section
@@ -166632,7 +166632,7 @@ Page 3131 Template:RQ:NYPost: -------- begin text --------
 |issn        = 1090-3321
 |oclc        = 1097129885
 |textparam = 4
-|footer_archive_warning = 1
+|footer_archive_request = 1
 |copypage = 1
 |copyparams = author2,author3,author4,author5,authorlink2,authorlink3,authorlink4,authorlink5,url,archiveurl,archivedate,volume,issue,quotee,accessdate,coauthors,termlang,year,month
 |allowparams = author,1,title,2,section,date,3
@@ -179322,7 +179322,7 @@ Page 3353 Template:RQ:Rolling Stone: -------- begin text --------
 |issn        = 0035-791X
 |oclc        = 1787396
 |textparam = 4
-|footer_archive_warning = 1
+|footer_archive_request = 1
 |copypage    = 1
 |copyt       = 1
 |copyparams = author2,author3,author4,author5,authorlink2,authorlink3,authorlink4,authorlink5,quotee,url,archiveurl,archivedate,date,month,volume,issue,accessdate,trans-title,pageurl,authorlink,coauthors,platform,editor,column,termlang
@@ -183902,7 +183902,7 @@ Page 3445 Template:RQ:SciAm: -------- begin text --------
 |issn        = 0036-8733
 |oclc        = 796985030
 |textparam = 3
-|footer_archive_warning = 1
+|footer_archive_request = 1
 |copypage = 1
 |copyparams = author,author2,author3,author4,author5,authorlink,authorlink2,authorlink3,authorlink4,authorlink5,quotee,url,archiveurl,archivedate,month,year,volume,issue,termlang,pageurl,editor,accessdate,number,column,doi,issueurl,pmid,series,jstor,columns
 |allowparams = title,1,section,date,2
@@ -186794,7 +186794,7 @@ Page 3492 Template:RQ:Seattle Times: -------- begin text --------
 |issn        = 0745-9696
 |oclc        = 9198928
 |textparam = 3
-|footer_archive_warning = 1
+|footer_archive_request = 1
 |copypage = 1
 |copyparams = author,author2,author3,author4,author5,authorlink,authorlink2,authorlink3,authorlink4,authorlink5,quotee,url,archiveurl,archivedate,month,year,volume,issue,accessdate,termlang,year_published
 |allowparams = title,1,section,date,2
@@ -195763,7 +195763,7 @@ Page 3653 Template:RQ:Slate: -------- begin text --------
 |issn        = 1091-2339
 |oclc        = 728292344
 |textparam = 4
-|footer_archive_warning = 1
+|footer_archive_request = 1
 |copypage    = 1
 |copyt       = 1
 |copyparams = author2,author3,author4,author5,authorlink2,authorlink3,authorlink4,authorlink5,translator,quotee,url,archiveurl,archivedate,genre,accessdate,authorlink,year,article_series,volume,issue,month,trans-title,coauthors
@@ -210925,7 +210925,7 @@ Page 3877 Template:RQ:Telegraph: -------- begin text --------
 |issn            = 0307-1235
 |oclc            = 635239717
 |textparam       = 4
-|footer_archive_warning = 1
+|footer_archive_request = 1
 |copypage = 1
 |copyparams = author2,author3,author4,author5,authorlink2,authorlink3,authorlink4,authorlink5,url,archiveurl,archivedate,year_published,volume,issue,pageurl,column,columns,quotee,accessdate,month,year,platform,edition,other,series,coauthors,date_published,quoted_in,termlang
 |allowparams     = author,1,authorlink,title,2,date,3,section
@@ -216038,7 +216038,7 @@ Page 3963 Template:RQ:Time: -------- begin text --------
 |textparam       = 3
 |issn            = 0040-781X
 |oclc            = 1311479
-|footer_archive_warning = 1
+|footer_archive_request = 1
 |copypage = 1
 |copyparams = author,author2,author3,author4,author5,authorlink,authorlink2,authorlink3,authorlink4,authorlink5,quotee,editor,titleurl,url,archiveurl,archivedate,month,year,year_published,volume,issue,pageurl,column,columns,accessdate,number,coauthors,issueurl,platform,nocolon,termlang,article_series,genre,others,note
 |allowparams     = title,1,section,date,2
@@ -216063,7 +216063,7 @@ Page 3964 Template:RQ:Times: -------- begin text --------
 |issn            = 0140-0460
 |oclc            = 61565875
 |textparam       = 3
-|footer_archive_warning = 1
+|footer_archive_request = 1
 |copypage = 1
 |copyparams = author,author2,author3,author4,author5,authorlink,authorlink2,authorlink3,authorlink4,authorlink5,quotee,url,archiveurl,archivedate,month,year,date_published,year_published,origdate,volume,issue,number,column,columns,pageurl,pages,accessdate,edition,series,sectionurl,editor,titleurl,termlang,volume_plain,article_series
 |allowparams     = title,1,section,date,2
@@ -222934,7 +222934,7 @@ Page 4070 Template:RQ:Vanity Fair: -------- begin text --------
 |issn        = 0733-8899
 |oclc        = 719719526
 |textparam   = 4
-|footer_archive_warning = 1
+|footer_archive_request = 1
 |copypage    = 1
 |copyt       = 1
 |copyparams = author2,author3,author4,author5,authorlink2,authorlink3,authorlink4,authorlink5,quotee,url,archiveurl,archivedate,date,month,year,year_published,volume,issue,pageurl,column,columns,accessdate,termlang,role,section,number,trans-title,worklang
@@ -225359,7 +225359,7 @@ Page 4101 Template:RQ:WaPo: -------- begin text --------
 |issn        = 0190-8286
 |oclc        = 638319713
 |textparam   = 4
-|footer_archive_warning = 1
+|footer_archive_request = 1
 |copypage    = 1
 |copyt       = 1
 |copyparams = author,author2,author3,author4,author5,authorlink,authorlink2,authorlink3,authorlink4,authorlink5,quotee,url,url2,archivedate,volume,issue,column,columns,pageurl,accessdate,source,origdate,month,year,platform,termlang,article_series,format,nocolon,issueurl,origyear,year_published,volume_plain,series
@@ -230758,7 +230758,7 @@ Page 4206 Template:RQ:Wired: -------- begin text --------
 |issn            = 1059-1028
 |oclc            = 24479723
 |textparam       = 4
-|footer_archive_warning = 1
+|footer_archive_request = 1
 |copypage = 1
 |copyparams = author2,author3,author4,author5,authorlink2,authorlink3,authorlink4,authorlink5,url,archiveurl,archivedate,date,month,volume,issue,quotee,accessdate,authorlink,pageurl,termlang,edition,platform
 |allowparams     = author,1,title,2,section,year,3
@@ -234598,7 +234598,7 @@ Page 4292 Template:RQ:WSJ: -------- begin text --------
 |issn        = 1042-9840
 |oclc        = 781541372
 |textparam = 3
-|footer_archive_warning = 1
+|footer_archive_request = 1
 |copypage = 1
 |copyparams = author,author2,author3,author4,author5,authorlink,authorlink2,authorlink3,authorlink4,authorlink5,quotee,url,archiveurl,archivedate,month,year,volume,issue,accessdate,trans-title,nocolon,article_series,platform,urls
 |allowparams = title,1,section,date,2
@@ -242842,7 +242842,7 @@ Page 4616 Template:RQ:ja:Mainichi: -------- begin text --------
 |text            = {{furigana|{{{ja-text|{{{4|}}}}}}|{{{kana|{{{5|}}}}}}}}
 |transliteration = {{xlit|ja|sc=Hrkt|{{{kana|{{{5|}}}}}}}}
 |tparam     = 6
-|footer_archive_warning = 1
+|footer_archive_request = 1
 |allowparams     = author,1,title,2,date,3,ja-text,4,kana,5
 |copyparams = url,archiveurl
 }}<noinclude>{{documentation}}</noinclude>
@@ -305612,7 +305612,7 @@ Page 11500 Template:RQ:País: -------- begin text --------
 |date            = {{{date|{{{3|}}}}}}
 |issn            = 1576-3757
 |textparam       = 4
-|footer_archive_warning = 1
+|footer_archive_request = 1
 |copypage = 1
 |copyparams = author2,author3,author4,author5,authorlink2,authorlink3,authorlink4,authorlink5,translator,quotee,url,archiveurl,archivedate,genre,volume,issue,pageurl,column,columns,compiler,termlang
 |allowparams     = author,1,date,3,title,2,section,authorlink
