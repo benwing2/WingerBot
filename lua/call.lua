@@ -16,7 +16,7 @@ function export.call(frame)
 	local direct_args = frame.args
 	local parent_args = frame:getParent().args
 	local args = {}
-	local template = direct_args[1]
+	local template = ine(direct_args[1])
 	-- Processing parent args must come first so that direct args override parent args. Note that if a direct arg is
 	-- specified but is blank, it will still override the parent arg (with nil).
 	for k, v in pairs(parent_args) do
