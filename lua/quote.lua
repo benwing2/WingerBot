@@ -70,16 +70,6 @@ local function apply_subst(...)
 	return apply_subst(...)
 end
 
-local function check_isbn(...)
-	check_isbn = require(check_isxn_module).check_isbn
-	return check_isbn(...)
-end
-
-local function check_issn(...)
-	check_issn = require(check_isxn_module).check_issn
-	return check_issn(...)
-end
-
 local function debug_track(...)
 	debug_track = require(debug_track_module)
 	return debug_track(...)
@@ -98,6 +88,11 @@ end
 local function escape_wikicode(...)
 	escape_wikicode = require(parse_utilities_module).escape_wikicode
 	return escape_wikicode(...)
+end
+
+local function extend(...)
+	extend = require(table_module).extend
+	return extend(...)
 end
 
 local function find_best_script_without_lang(...)
@@ -148,6 +143,16 @@ end
 local function gsplit(...)
 	gsplit = require(string_utilities_module).gsplit
 	return gsplit(...)
+end
+
+local function isbn(...)
+	isbn = require(check_isxn_module).isbn
+	return isbn(...)
+end
+
+local function issn(...)
+	issn = require(check_isxn_module).issn
+	return issn(...)
 end
 
 local function page_should_be_ignored(...)
@@ -286,26 +291,6 @@ end
 
 local function maintenance_line(text)
 	return '<span class="maintenance-line">(' .. text .. ")</span>"
-end
-
-local function isbn(text)
-	return "[[Special:BookSources/"
-		.. text
-		.. "|→ISBN]]"
-		.. check_isbn(
-			text,
-			'&nbsp;<span class="error" style="font-size:88%">Invalid&nbsp;ISBN</span>[[Category:Pages with ISBN errors]]'
-		)
-end
-
-local function issn(text)
-	return "[https://www.worldcat.org/issn/"
-		.. text
-		.. " →ISSN]"
-		.. check_issn(
-			text,
-			'&nbsp;<span class="error" style="font-size:88%">Invalid&nbsp;ISSN</span>[[Category:Pages with ISSN errors]]'
-		)
 end
 
 local function lccn(text)
@@ -3547,14 +3532,120 @@ function export.overload(frame)
 	return frame:expandTemplate {title = iargs[1], args = overloaded_args}
 end
 
+--[==[ var:
+Groups of parameters which will be copied according to the value of a control parameter, which may have aliases
+for the main parameter, and which may have ancillary parameters which will alo be copied if the control
+parameter is true. `main` is the main parameter in question, which may have aliases in
+`main_aliases`. The control parameter is named `copy``main```, which must be true in order for the
+parameter in `main` to be copied, and if true, the `associated_params` will also be copied. (The
+value of this field is a list where sublists group sets of equivalent parameters, where the first one is the
+canonical param and the remainder are the aliases.) The alias param is named ` ``main``alias` and is a list of
+additional aliases for the main param, which will be copied into the main param in the destination parameters.
+For compatibility, setting the alias param to `-` is equivalent to setting the corresponding control param to `0`
+or `false`.
+]==]
+export.param_groups = {
+	{main = "text", main_aliases = {"passage"},
+		control_default = true,
+		associated_params = {{"norm", "normalization"}, {"normurl", "normalizationurl"}, {"ll", "lb"}}},
+	{main = "page",
+		control_default = false,
+		associated_params = {"pages", "page_plain"}},
+	{main = "t", main_aliases = {"translation", "gloss"},
+		-- Don't default copyt to true if t= or translation= given in direct args to avoid alias errors.
+		control_default = function(data)
+			return not ine(data.other_direct_args.t) and not ine(data.other_direct_args.translation) and
+				data.lang:getFullCode() ~= "en"
+		end,
+		hyphen_has_meaning = {},
+		control_default_desc = "True if the quote language is not English and the direct args {{para|t}} and {{para|translation}} are not given.",
+		associated_params = {{"turl", "translationurl"}, "lit", "liturl"}},
+	{main = "sc",
+		control_default = false,
+		associated_params = {"normsc"}},
+	{main = "tr", main_aliases = {"transliteration"},
+		-- Don't default copytr to true if tr= or transliteration= given in direct args to avoid alias errors.
+		control_default = function(data)
+			return not ine(data.other_direct_args.tr) and not ine(data.other_direct_args.transliteration) and (
+				data.text and data.lang:findBestScript(data.text):getCode() ~= "Latn"
+			)
+		end,
+		control_default_desc = "True if the quoted text is in a non-Latin script and the direct args {{para|tr}} and {{para|transliteration}} are not given.",
+		hyphen_has_meaning = {"origtr"},
+		associated_params = {"subst"}},
+	{main = "ts", main_aliases = {"transcription"},
+		control_default = false},
+	{main = "chapter",
+		control_default = false,
+		associated_params = {"chapter_number", "chapter_plain", "trans-chapter"}},
+	{main = "volume", main_aliases = {"vol"},
+		control_default = false,
+		associated_params = {{"volume_number", "vol_number"}, {"volume_plain", "vol_plain"}}},
+}
+
+function export.make_param_group_table(frame)
+	local parts = {}
+	local function ins(txt)
+		insert(parts, txt)
+	end
+	ins('{|class="wikitable"\n')
+	ins("! Main param !! Copy control param !! Alias control param !! Main param aliases !! Associated parameters !! Copy control default\n")
+	local function code(txt)
+		return ("<code>%s</code>"):format(txt)
+	end
+	local function format_param_set(params)
+		if not params then
+			return "—"
+		end
+		local formatted_params = {}
+		for _, param in ipairs(params) do
+			if type(param) == "table" then
+				local formatted_aliases = {}
+				for _, alias in ipairs(param) do
+					insert(formatted_aliases, code(alias))
+				end
+				insert(formatted_params, concat(formatted_aliases, "~"))
+			else
+				insert(formatted_params, code(param))
+			end
+		end
+		return concat(formatted_params, ", ")
+	end
+
+	for _, group in ipairs(export.param_groups) do
+		ins("|-\n")
+		local main = group.main
+		ins(("| %s || %s || %s"):format(code(main), code("copy" .. main), code(main .. "alias")))
+		-- Surround aliases with table to make them an alias set separated by ~.
+		ins((" || %s"):format(format_param_set(group.main_aliases and {group.main_aliases} or nil)))
+		ins((" || %s"):format(format_param_set(group.associated_params)))
+		local control_default_desc = group.control_default_desc and frame:preprocess(group.control_default_desc) or nil
+		if not control_default_desc then
+			if group.control_default == true then
+				control_default_desc = "True."
+			elseif group.control_default == false then
+				control_default_desc = "False."
+			else
+				error(("Internal error: Group %s control default is neither true nor false and no default description text given."):
+					format(main))
+			end
+		end
+		ins((" || %s"):format(control_default_desc))
+		ins("\n")
+	end
+	ins("|}")
+	return concat(parts)
+end
+
+
 --[==[
 This is an interface onto `quote-*` templates such as {{tl|quote-book}} and `cite-*` templates such as {{tl|cite-book}}.
 See {{ltl|RQ:Ascham Scholemaster}} for an example. If you write the code the way of this example, it automatically
-handles parameters such a {{para|text}}, {{para|passage}}, {{para|footer}}, {{para|brackets}}, {{para|authorlink}} and
-several others, and optionally {{para|page}}, {{para|pages}}, {{para|t}}, {{para|tr}}, etc. This means you don't have to
-copy them explicitly. In general, any arguments given directly to {{tl|#invoke:quote|call_template}} are passed directly
-to the underlying template (usually {{tl|quote-book}}), except for certain ''control parameters'', as detailed below,
-and certain other arguments are automatically copied from the outer template (e.g. the call to
+handles parameters such a {{para|text}}, {{para|passage}}, {{para|footer}}, {{para|brackets}} and several others, and
+optionally {{para|page}}, {{para|pages}}, {{para|t}}, {{para|tr}}, etc. This means you don't have to copy them
+explicitly. In general, any arguments given directly to {{tl|#invoke:quote|call_template}} are passed directly to the
+underlying template (usually {{tl|quote-book}}), except for certain ''control parameters'', as detailed below, and
+certain other arguments are automatically copied from the outer template (e.g. the call to
 {{tl|RQ:Ascham Scholemaster}}) to the implementing template (e.g. {{tl|quote-book}}).
 
 To better understand the workflow of this function, it's important to understand the different sets of parameters
@@ -3581,64 +3672,97 @@ the control parameters. Any remaining parameters cause an error to be thrown unl
 parameter specifically allows them. (These are typically parameters that have a special meaning in constructing the
 pass-through parameters, such as a {{para|verse}} parameter for a Bible translation.)
 
-If both a template and direct parameter specify a value for a given destination parameter, the template parameter takes
-precedence. Note, however, that blank parameters (both template and direct parameters) are treated as missing, i.e. as
-if not given at all, rather than as empty. To cancel out the value of a direct parameter, specify a hyphen (`-`) as its
-value in the template.
+If both a template and direct parameter specify a value for a given destination parameter, '''and''' the template
+parameter is among those to be copied, the template parameter normally takes precedence if both parameters have
+non-blank values. (Note that blank parameters, both template and direct parameters, are usually treated as missing, i.e.
+as if not given at all, rather than as empty.) To override the precedence and prevent a template parameter from being
+copied over a direct parameter, precede the direct parameter with `!` (which causes non-blank values to take precedence)
+or with `!!` (which causes all values, even blank, to take precedence; if `!!` is used, and the value is blank, the
+resulting parameter will be as if not specified). Note that the typical use case for `!` is a parameter such as
+{{para|text}} or {{para|footer}} that is normally copied and where the direct parameter includes the template parameter
+in its value. (For the common case of specifying an additional footer value without overriding a user-specified footer
+value, use {{para|footer_pre}}, {{para|footer_addl}} or {{para|footer_archive_request}}; see below.)
+
+Finally, to cancel out the value of a direct parameter, specify a hyphen (`-`) as its value in the template. (This makes
+the resulting parameter be unspecified.) Note that this does not apply to transliteration parameters, because for them,
+a hyphen has a special meaning, i.e. it disables automatic transliteration.
 
 The control parameters work as follows:
 * The following parameters are always copied as-is: {{para|brackets}}, {{para|usenodot}}, {{para|nodot}},
   {{para|ascite}}, {{para|asquote}}, {{para|norm}}~{{para|normalization}}, {{para|normurl}}~{{para|normalizationurl}}
   and {{para|ll}}~{{para|lb}}.
-* The {{para|footer}} parameter is automatically copied and surrounded by a call to {{tl|small}}.
+* The {{para|footer}} parameter is automatically copied and surrounded by a call to {{tl|small}}. There are also
+  several associated control parameters:
+** If you need to specify a footer in the call to `##call_template`, use {{para|footer_pre}} to specify a value that
+   precedes any user-specified footer, or {{para|footer_addl}} to specify a value that follows any user-specified
+   footer.
+** There is also a special-purpose parameter {{para|footer_archive_request}} that outputs (following any user-specified
+   footer) a request for the {{para|archiveurl}} parameter to be specified if {{para|url}} or {{para|titleurl}}, or any
+   other parameters specified using {{para|footer_archive_request_urlalias}}, are given, but {{para|archiveurl}} is not
+   given. This should be used especially in templates for newspapers, magazines, blogs and other web-based news and
+   social-media services (e.g. {{tl|RQ:País}}, {{tl|RQ:CNN}}, {{tl|RQ:Atlantic}}, or {{tl|RQ:Reddit}}) whose content
+   tends to disappear from their web site over time, but which may be archived on sites such as the Wayback Machine
+   (https://web.archive.org). (This is important for providing durable citations per [[WT:CFI]].)
+** If any of {{para|footer_pre}}, {{para|footer_addl}} or {{para|footer_archive_request}} is given, a final period (full
+   stop) will normally be added onto the end of any user-specified footer that lacks any sentence-final punctuation
+   (period, comma or exclamation point). (The algorithm for doing this is smart and accounts for quotation marks,
+   parentheses, reference tags, etc. that may obscure the fact that a final period is already present.) You can override
+   this using {{para|footer_dot|0}}, or alternatively {{para|footer_dot|1}} to turn it on even when no extra footer
+   material is present in the direct parameters.
+** Footer sentences specified using direct parameters are normally joined to template-specified footers using a space.
+   To override this, use {{para|footer_joiner}}. For example, use {{para|footer_joiner|<br />}} to join footers using
+   a line break.
 * The {{para|template}} control parameter specifies the name of the implementing template to call, defaulting to
   `quote-book`.
-* The {{para|textparam}} control parameter controls the copying of the {{para|text}} and {{para|passage}} parameters
-  and any synonyms. If not given, {{para|text}} and {{para|passage}} (preferring the former) are passed to the
-  {{para|text}} destination parameter. If given, it should be a comma-separated list of parameters that are synonyms for
-  {{para|text}}/{{para|passage}}; if neither of these is seen, the specified parameters are copied to the {{para|text}}
-  destination parameter (processed from left to right if multiple synonyms are given). Specifying {{para|textparam|-}}
-  disables copying of {{para|text}} and {{para|passage}}.
-* The {{para|pageparam}} control parameter controls the copying of the {{para|page}} and {{para|pages}} parameters and
-  any synonyms. If not given, neither parameter is copied. If given, {{para|page}} and any synonymous parameters
-  specified by {{para|pageparam}} (a comma-separated list of parameters) are copied to the {{para|page}} destination
-  parameter, and {{para|pages}} is copied to the {{para|pages}} destination parameter. If there are no synonyms for
-  {{para|page}}, but the copying behavior is still desired, just specify {{para|pageparam|page}}.
-* If the boolean {{para|copyt}} control parameter is true, or if it's unspecified and the language of the quote template
-  (from direct argument {{para|1}}) is not English, the following additional translation-related parameters are copied:
-  {{para|t}}~{{para|translation}}, {{para|turl}}~{{para|translationurl}}, {{para|lit}} and {{para|liturl}}.
-* If the boolean {{para|copytr}} control parameter is true, or if it's unspecified and the text of the quote or cite is
-  given and in a script other than Latin, the following transliteration-related parameters are copied:
-  {{para|tr}}~{{para|transliteration}} and {{para|subst}}.
-* If the boolean {{para|copyts}} control parameter is true, the following transcription-related parameters are
-  copied: {{para|ts}}~{{para|transcription}}. Specify this only for languages where {{para|ts}} is used in headwords and
-  links (see {{tl|link}}).
-* If the boolean {{para|copysc}} control parameter is true, the following script-related parameters are copied:
-  {{para|sc}} and {{para|normsc}}. This can be given if the language supports multiple scripts (although note that the
-  script is autodetected, which almost always gets it right).
-* If the boolean {{para|copyorig}} control parameter is true, the following original-text-related parameters are
-  copied: {{para|origtext}}, {{para|origurl}}, {{para|orignorm}}, {{para|orignormurl}} and
-  {{para|origll}}~{{para|origlb}}; also {{para|origtr}} and {{para|origsubst}} if {{para|copytr}} is true or the text
-  is in a non-Latin script; also {{para|origts}} if {{para|copyts}} is true; and also {{para|origsc}} and
-  {{para|orignormsc}} if {{para|copysc}} is true.
-* If a value for {{para|author}} is given as a direct parameter, and no value for {{para|authorlink}} is given, and the
-  value given for {{para|author}} does not have any links or HTML in it, it is copied to the {{para|authorlink}}
-  destination parameter.
 * The {{para|copyparams}} control parameter is a comma-separated list of any additional parameters to copy. For example,
   {{para|copyparams|column,volume}} is approximately equivalent to writing
   `<nowiki>|column={{{column|}}}|volume={{{volume|}}}</nowiki>` in the invocation call. Note that you can specify a
   parameter to be copied using {{para|copyparams}} and also specify a direct pass-through value for this parameter. In
   this case, if the user gives a value for that parameter, it is used, otherwise the directly-specified value is used.
   If a parameter value in {{para|copyparams}} contains a `*` in it, it is treated as a wildcard, matching any number of
-  characters. For example, {{para|copyparams|chapter*}} will copy `chapter`, `chapters`, `chapter_plain`,
-  `chapter_number`, etc., and {{para|copyparams|*sc}} will copy `sc`, `origsc`, `normsc`, etc.
+  characters. For example, {{para|copyparams|chapter*}} will copy `chapter`, `chapter_plain`, `chapter_number`, etc.,
+  and {{para|copyparams|*sc}} will copy `sc`, `origsc`, `normsc`, etc.
 * The {{para|allowparams}} control parameter is a comma-separated list of any additional parameters to allow but not
   copy. This does not need to mention any parameter that is mentioned elsewhere or is copied by any of the mechanisms
   described above. In general you should only use it for parameters that are used to construct direct parameters but not
-  themselves copied. An example, from the {{tl|RQ:ang:Aldred Kemble Skeat Lindisfarne}} template:
-  * {{para|allowparams|verse,manuscript,book}}
-  This is because the template specifies the following among its direct parameters:
-  * {{para|chapter_plain|<nowiki>{{#if:{{{verse<includeonly>|</includeonly>}}}|{{{book}}} {{{verse}}} {{#if:{{{manuscript|}}}|({{{manuscript}}})}}}}</nowiki>}}
+  themselves copied. An example, from the {{tl|RQ:ang:Aldred Kemble Skeat Lindisfarne}} template is
+  {{para|allowparams|verse,manuscript,book}}, which is needed because the template specifies the following among its direct parameters:
+** {{para|chapter_plain|<nowiki>{{#if:{{{verse<includeonly>|</includeonly>}}}|{{{book}}} {{{verse}}} {{#if:{{{manuscript|}}}|({{{manuscript}}})}}}}</nowiki>}}
+
+In addition, several control parameters are provided to simplify the handling of common sets of parameters, aliases for
+them and related parameters. Examples are {{para|text}}~{{para|passage}}; {{para|page}} (with related parameters
+{{para|pages}} and {{para|page_plain}}) and {{para|chapter}} (with related parameters {{para|chapter_number}},
+{{para|chapter_plain}} and {{para|trans-chapter}}). Specifically, there are several ''parameter groups'', each of which
+has a ''main parameter'' (e.g. {{para|text}} or {{para|chapter}}), potential aliases of the main parameter (e.g.
+{{para|passage}} for {{para|text}}), and usually a set of ''associated parameters'' (e.g. for {{para|page}} the
+associated parameters are {{para|pages}} and {{para|page_plain}}, as mentioned above). Whether the parameters in the
+group (both the main parameter and associated parameters) are copied depends on the value of the ''copy control
+parameter'' named {{para|copy<var>mainparam</var>}} where ``mainparam`` is the main parameter, as specified above. (For
+example, if {{para|copypage|1}} is specified, {{para|page}}, {{para|pages}} and {{para|page_plain}} will all be copied.)
+The default value for the copy control parameter depends on the particular group and sometimes the settings of other
+parameters, as specified below.
+
+In addition, each group has an ''alias control parameter'' that specifies aliases of the main parameter, named
+{{para|<var>mainparam</var>alias}}, e.g. {{para|pagealias}} for the {{para|page}} parameter group. Specifying
+{{para|pagealias|3}} means that {{para|3}} is an alias for {{para|page}}, i.e. both can be used to specify the page. To
+specify two or more aliases, separate them by commas. If an alias is specified for a given group, it automatically turns
+on the associated copy control parameter, unless the value is {{cd|-}}, in which case copying of the group is turned
+off. (For example, {{para|textalias|-}} is equivalent to {{para|copytext|0}} and turns off copying of {{para|text}},
+{{para|passage}}, and the associated parameters listed below.) If you specify an alias and also turn off copying of the
+group, e.g. by specifying both {{para|pagealias|3}} and {{para|copypage|0}}, the specified alias(es) will be established
+but no copying of any other parameters will happen; e.g. in this case the page can be specified by {{para|3}} but not by
+{{para|page}} unless something like {{para|page|<nowiki>{{{page|}}}</nowiki>}} or {{para|copyparams|page}} is manually
+given.
+
+The following table shows the recognized parameter groups and associated parameters, as well as the default for the
+group's copy control parameter.
+{{#invoke:quote|make_param_group_table}}
+
+Finally, if the boolean {{para|copyorig}} control parameter is true, the following original-text-related parameters are
+copied: {{para|origtext}}, {{para|origurl}}, {{para|orignorm}}, {{para|orignormurl}} and
+{{para|origll}}~{{para|origlb}}; also {{para|origtr}} and {{para|origsubst}} if control group {{para|tr}} is copied;
+also {{para|origts}} if control group {{para|ts}} is copied; and also {{para|origsc}} and {{para|orignormsc}} if control
+group {{para|sc}} is copied.
 
 If you call `##call_template` from Lua code, you should still pass in the invocation frame as the first argument;
 use `mw.getCurrentFrame()` if necessary to fetch it. In addition, you can override the direct arguments (which default
@@ -3649,21 +3773,36 @@ function export.call_template(frame, direct_args, parent_args)
 	local parent = frame:getParent()
 	parent_args = parent_args or parent.args
 
+	-- FIXME:
+	-- 1. Finish handling of manual aliases. [DONE]
+	-- 2. Implement ! and !! on direct arguments. [DONE]
+	-- 3. Whenever we set a parameter in the destination arguments that has an alias, check if there's an existing
+	--    value for that alias and erase it (unless it has an ! or !! before it). Also check for copyparams that
+	--    reference the alias and don't copy it, assuming we're already copying it. [DONE]
+	-- 4. Test carefully. [DONE]
+	-- 5. Fix up documentation. [DONE]
+
 	local parameter_sublist = {type = "parameter", sublist = true}
 	local boolean_param = {type = "boolean"}
-	local iargs, other_direct_args = process_params(direct_args or frame.args, {
+	local direct_params = {
 		template = true,
-		textparam = parameter_sublist,
-		pageparam = parameter_sublist,
 		copyparams = parameter_sublist,
 		propagateparams = {alias_of = "copyparams"},
 		allowparams = {sublist = true}, -- Doesn't use type = "parameter", because any that end in :list get processed differently.
-		copyt = boolean_param,
 		copyorig = boolean_param,
-		copysc = boolean_param,
-		copytr = boolean_param,
-		copyts = boolean_param,
-	}, true)
+		footer_pre = true,
+		footer_addl = true,
+		footer_archive_request = boolean_param,
+		footer_archive_request_urlalias = parameter_sublist,
+		footer_dot = boolean_param,
+		footer_joiner = {default = " "},
+	}
+	for _, set in ipairs(export.param_groups) do
+		direct_params["copy" .. set.main] = boolean_param
+		direct_params[set.main .. "alias"] = parameter_sublist
+		direct_params[set.main .. "param"] = {alias_of = set.main .. "alias"}
+	end
+	local iargs, other_direct_args = process_params(direct_args or frame.args, direct_params, true)
 
 	local function fetch_param(source, params, with_ine)
 		for _, param in ipairs(params) do
@@ -3678,38 +3817,7 @@ function export.call_template(frame, direct_args, parent_args)
 		return nil
 	end
 
-	-- Allowed and copied params. The ones listed here directly have special handling.
-	local params = {
-		["text"] = true,
-		["passage"] = true,
-		["footer"] = true, -- always copied, but gets special formatting
-	}
-
-	local textparam = iargs.textparam or {}
-	for _, param in ipairs(textparam) do
-		params[param] = true
-	end
-
-	local text = ine(parent_args.text) or ine(parent_args.passage)
-	if textparam[1] ~= "-" then
-		text = text or fetch_param(parent_args, textparam, "with_ine")
-		other_direct_args.text = text
-	end
-
-	local pageparam = iargs.pageparam or {}
-	local pageparam1 = pageparam[1]
-	if pageparam1 ~= nil then
-		params["page"], params["pages"] = true, true
-		for _, param in ipairs(pageparam) do
-			params[param] = true
-		end
-	end
-
-	-- Parameters that can be used during template declaration or included in template calls.
-	-- If the template is called with param=- it will set any declared value to nil.
-	local params_to_copy = {"brackets", "usenodot", "nodot", "ascite", "asquote",
-		"norm", "normalization", "normurl", "normalizationurl", "ll", "lb",
-	}
+	-- Always fetch the language a it's needed for the default of two different control params.
 	local langparam
 	local langcode = ine(other_direct_args[1])
 	if langcode then
@@ -3721,42 +3829,124 @@ function export.call_template(frame, direct_args, parent_args)
 	end
 	langcode = langcode:gsub("%s*,.*", "")
 	local lang = get_lang(langcode, langparam, "allow etym")
-	local copyt = iargs.copyt
-	if copyt == nil and not ine(other_direct_args.t) and not ine(other_direct_args.translation) then
-		-- Don't default copyt to true if t= or translation= given in direct args to avoid alias errors.
-		copyt = langcode ~= "en"
+
+	-- Allowed and copied params. The ones listed here directly have special handling.
+	local params = {
+		["footer"] = true, -- always copied, but gets special formatting
+	}
+
+	local textparam = iargs.textparam or {}
+	local text = ine(parent_args.text) or ine(parent_args.passage)
+	if textparam[1] ~= "-" then
+		text = text or fetch_param(parent_args, textparam, "with_ine")
 	end
-	if copyt then
-		require(table_module).extend(params_to_copy, {"t", "translation", "turl", "translationurl", "lit", "liturl"})
+
+	-- Parameters that can be used during template declaration or included in template calls.
+	-- If the template is called with param=- it will set any declared value to nil.
+	local params_to_copy = {"brackets", "usenodot", "nodot", "ascite", "asquote",
+		{"norm", "normalization"}, {"normurl", "normalizationurl"}, {"ll", "lb"},
+	}
+	local param_manual_aliases = {}
+	local control_values = {}
+	local params_where_hyphen_has_meaning = {}
+	local param_aliases_to_not_copy = {}
+
+	local function handle_alias_group(group)
+		local canon_param = group[1]
+		for i = 2, #group do
+			local alias = group[i]
+			param_aliases_to_not_copy[alias] = true
+			local alias_val = other_direct_args[alias]
+
+			if alias_val ~= nil then
+				if other_direct_args[canon_param] ~= nil then
+					error(("{%s} is an alias group of parameters; no more than one can be set in the invocation arguments to call_template"
+						):format(concat(group, ", ")))
+				end
+				other_direct_args[canon_param] = alias_val
+			end
+		end
 	end
-	local copytr = iargs.copytr
-	if copytr == nil and text and not ine(other_direct_args.tr) and not ine(other_direct_args.transliteration) then
-		-- Don't default copytr to true if tr= or transliteration= given in direct args to avoid alias errors.
-		copytr = lang:findBestScript(text):getCode() ~= "Latn"
+
+	local control_data = {
+		other_direct_args = other_direct_args,
+		lang = lang,
+		text = text,
+	}
+	for _, group in ipairs(export.param_groups) do
+		local alias_param = group.main .. "alias"
+		local alias_value = iargs[alias_param] or {}
+		local control_param = "copy" .. group.main
+		local control_value = iargs[control_param]
+		if control_value == nil then
+			if alias_value[1] == "-" then
+				alias_value = {}
+				control_value = false
+			elseif alias_value[1] then
+				control_value = true
+			end
+		end
+		if control_value == nil then
+			control_value = group.control_default
+			if type(control_value) == "function" then
+				control_value = control_value(control_data)
+			end
+		end
+		control_values[control_param] = control_value
+
+		if group.hyphen_has_meaning then
+			-- Do this regardless of the control parameter so that the same protection is applied to copyparams.
+			params_where_hyphen_has_meaning[group.main] = true
+			if group.main_aliases then
+				for _, alias in ipairs(group.main_aliases) do
+					params_where_hyphen_has_meaning[alias] = true
+				end
+			end
+			for _, other in ipairs(group.hyphen_has_meaning) do
+				params_where_hyphen_has_meaning[other] = true
+			end
+			for _, alias in ipairs(alias_value) do
+				params_where_hyphen_has_meaning[alias] = true
+			end
+		end
+
+		if control_value then
+			local param_with_aliases = {group.main}
+			if group.main_aliases then
+				extend(param_with_aliases, group.main_aliases)
+			end
+			handle_alias_group(param_with_aliases)
+			extend(param_with_aliases, alias_value)
+			insert(params_to_copy, param_with_aliases)
+			if group.associated_params then
+				extend(params_to_copy, group.associated_params)
+				for _, param in ipairs(group.associated_params) do
+					if type(param) == "table" then
+						handle_alias_group(param)
+					end
+				end
+			end
+		elseif alias_value[1] then
+			local param_manual_alias = {group.main}
+			extend(param_manual_alias, alias_value)
+			insert(param_manual_aliases, param_manual_alias)
+			for _, alias in ipairs(alias_value) do
+				params[alias] = true
+			end
+		end
 	end
-	if copytr then
-		require(table_module).extend(params_to_copy, {"tr", "transliteration", "subst"})
-	end
-	if iargs.copyts then
-		require(table_module).extend(params_to_copy, {"ts", "transcription"})
-	end
-	if iargs.copysc then
-		require(table_module).extend(params_to_copy, {"sc", "normsc"})
-	end
+
 	if iargs.copyorig then
-		require(table_module).extend(params_to_copy, {"origtext", "origurl", "orignorm", "orignormurl", "origll", "origlb"})
-		if copytr then
-			require(table_module).extend(params_to_copy, {"origtr", "origsubst"})
+		extend(params_to_copy, {"origtext", "origurl", "orignorm", "orignormurl", {"origll", "origlb"}})
+		if control_values.copytr then
+			extend(params_to_copy, {"origtr", "origsubst"})
 		end
-		if iargs.copyts then
-			require(table_module).extend(params_to_copy, {"origts"})
+		if control_values.copyts then
+			extend(params_to_copy, {"origts"})
 		end
-		if iargs.copysc then
-			require(table_module).extend(params_to_copy, {"origsc", "orignormsc"})
+		if control_values.copysc then
+			extend(params_to_copy, {"origsc", "orignormsc"})
 		end
-	end
-	for _, param in ipairs(params_to_copy) do
-		params[param] = true
 	end
 
 	local function param_pattern_to_lua_pattern(pattern)
@@ -3806,6 +3996,21 @@ function export.call_template(frame, direct_args, parent_args)
 		end
 	end
 
+	for _, param in ipairs(params_to_copy) do
+		if type(param) == "table" then
+			local canon_param = param[1]
+			params[canon_param] = true
+			for i = 2, #param do
+				local alias = param[i]
+				if alias ~= canon_param then
+					params[alias] = {alias_of = canon_param}
+				end
+			end
+		else
+			params[param] = true
+		end
+	end
+
 	local copy_patterns = {}
 	local copyparams = iargs.copyparams or {}
 	for _, param in ipairs(copyparams) do
@@ -3847,41 +4052,150 @@ function export.call_template(frame, direct_args, parent_args)
 		allow_params = allow_params,
 	})
 
-	if not (pageparam1 == nil or pageparam1 == "-") then
-		other_direct_args.page = fetch_param(args, pageparam) or args.page or other_direct_args.page or nil
-		other_direct_args.pages = args.pages or other_direct_args.pages or nil
-		if other_direct_args.page == "-" then
-			other_direct_args.page = nil
+	local function parse_bang_from_direct_param(param)
+		local bang, value = param:match("^(!!?)(.-)$")
+		value = ine(value)
+		return bang, value
+	end
+
+	local no_override_direct_params = {}
+
+	local function copy_param(param, value, dest)
+		if type(param) == "table" then
+			-- Skip aliases because they were already handled as aliases when setting up `params` for parsing
+			-- parent arguments.
+			param = param[1]
 		end
-		if other_direct_args.pages == "-" then
-			other_direct_args.pages = nil
+		if param_aliases_to_not_copy[param] then
+			return
+		end
+		dest = dest or param
+		if value == nil then
+			value = args[param]
+		end
+		if value == "-" and not params_where_hyphen_has_meaning[dest] then
+			other_direct_args[dest] = nil
+		elseif not no_override_direct_params[dest] then -- in case a param got listed twice
+			local no_override = false
+			local direct_param = ine(other_direct_args[dest])
+			if direct_param then
+				local bang, direct_value = parse_bang_from_direct_param(direct_param)
+				if bang == "!!" or bang == "!" and direct_value then
+					-- !! means direct arg always overrides, even when blank.
+					other_direct_args[dest] = direct_value
+					no_override = true
+				end
+			end
+			if no_override then
+				no_override_direct_params[dest] = true
+			elseif value ~= nil then
+				other_direct_args[dest] = value
+			end
 		end
 	end
-	if args.footer then
-		other_direct_args.footer = frame:expandTemplate {title = "small", args = {args.footer}}
+
+	----------------------------- Handle footer and related params ---------------------------
+
+	local function text_ends_in_final_punctuation(text)
+		text = require(utilities_module).get_plaintext(text, {remove_refs = true})
+		text = mw.text.trim(text)
+
+		local unpaired_quotes = [=['"⹂〟]=]
+		local unpaired_quotes_double_width = "＂＇"
+		local left_paired_quotes = "“‘„‚‟‛«‹"
+		local left_paired_quotes_double_width = "「『〝"
+		local left_paired_quotes_presentation_form = "﹁﹃｢"
+		local right_paired_quotes = "”’“‘”’»›"
+		local right_paired_quotes_double_width = "」』〞"
+		local right_paired_quotes_presentation_form = "﹂﹄｣"
+		local additional_quote_like = "״〃❛❜❝❞" -- Hebrew gershayim, ditto mark, heavy single/double left/right quotation mark ornaments
+		local all_quote_marks = unpaired_quotes .. unpaired_quotes_double_width ..
+			left_paired_quotes .. left_paired_quotes_double_width .. left_paired_quotes_presentation_form ..
+			right_paired_quotes .. right_paired_quotes_double_width .. right_paired_quotes_presentation_form ..
+			additional_quote_like
+
+		-- There are other specialized brackets used esp. in mathematical notation, but it's not clear they will be
+		-- surrounding footer text.
+		local right_brackets = ")}%]〉⟩》】〕〗〙〛" -- % sign since it's going inside of a bracket set
+		text = ugsub(text, "%s*[" .. right_brackets .. "]$", "")
+		text = ugsub(text, "%s*[" .. all_quote_marks .. "]$", "")
+		return not not umatch(text, "[.!?;—…？！︖︕।॥။၊་།]$")
 	end
+
+	local footer_dot = iargs.footer_dot
+	if footer_dot == nil then
+		-- FIXME: Do we want to always do footer_dot?
+		footer_dot = iargs.footer_pre or iargs.footer_addl or iargs.footer_archive_request
+	end
+	local footer = args.footer
+	local footer_joiner = iargs.footer_joiner
+	if footer == "-" then
+		footer = nil
+	else
+		if footer and footer_dot and not text_ends_in_final_punctuation(footer) then
+			footer = footer .. "."
+		end
+		if iargs.footer_pre then
+			footer = iargs.footer_pre .. (footer and footer_joiner .. footer or "")
+		end
+		if iargs.footer_addl then
+			footer = (footer and footer .. footer_joiner or "") .. iargs.footer_addl
+		end
+		if iargs.footer_archive_request then
+			local url_given = ine(parent_args.url) or ine(parent_args.titleurl)
+			if not url_given and iargs.footer_archive_request_urlalias then
+				for _, alias in ipairs(iargs.footer_archive_request_urlalias) do
+					if ine(parent_args[alias]) then
+						url_given = true
+						break
+					end
+				end
+			end
+			if url_given and not ine(parent_args.archiveurl) then
+				local warning = frame:expandTemplate {
+					title = "maintenance line",
+					args = {"Can we [[Wiktionary:Quotations/Resources#How to archive sites|archive]] this [[URL]]?"},
+				}
+				footer = (footer and footer .. footer_joiner or "") .. warning
+			end
+		end
+	end
+	if footer then
+		copy_param("footer", frame:expandTemplate {title = "small", args = {footer}})
+	end
+
+	----------------------------- Copy other params ---------------------------
+
+	for _, manual_alias_group in ipairs(param_manual_aliases) do
+		local canon_param = manual_alias_group[1]
+		local saw_value = nil
+		local seen_params = {}
+		for i = 2, #manual_alias_group do
+			local alias = manual_alias_group[i]
+			if not seen_params[alias] then
+				seen_params[alias] = true
+				if args[alias] then
+					if saw_value then
+						error(("%s and %s are aliases; both cannot be set in the template arguments"):format(
+							saw_value, alias))
+					end
+					saw_value = alias
+					copy_param(alias, nil, canon_param)
+				end
+			end
+		end
+	end
+
 	for _, param in ipairs(params_to_copy) do
-		if args[param] == "-" then
-			other_direct_args[param] = nil
-		else
-			other_direct_args[param] = args[param] or other_direct_args[param] or nil
-		end
+		copy_param(param)
 	end
 
-
-	-- authorlink=- can be used to prevent copying of author= to authorlink= but we don't want to copy this to
-	-- the actual {{quote-*}} code.
-	if other_direct_args.authorlink == "-" then
-		other_direct_args.authorlink = nil
-	end
 	for _, param in ipairs(copyparams) do
-		if args[param] then
-			other_direct_args[param] = args[param]
-		end
+		copy_param(param)
 	end
 	for param, value in pairs(args) do
 		if param_matches_patterns(param, copy_patterns) then
-			other_direct_args[param] = value
+			copy_param(param, value)
 		end
 	end
 
