@@ -36,27 +36,44 @@ FIXME:
 9. Add 'langname' indicator to indicate langnames and decline appropriately with its own table with two alternatives. (DONE)
 ]=]
 
-local lang = require("Module:languages").getByCode("de")
-local m_str_utils = require("Module:string utilities")
-local m_table = require("Module:table")
-local m_links = require("Module:links")
-local m_string_utilities = require("Module:string utilities")
-local iut = require("Module:inflection utilities")
-local com = require("Module:de-common")
+local M = require("Module:module loader").init {
+	require = {
+		com = "Module:de-common",
+		de_adjective = "Module:de-adjective",
+		iut = "Module:inflection utilities",
+		inflection_table = "Module:inflection-table",
+
+		JSON = "Module:JSON",
+		debug = "Module:debug",
+		links = "Module:links",
+		parameters = "Module:parameters",
+		put = "Module:parse utilities",
+		string_utilities = "Module:string utilities",
+		table = "Module:table",
+		utilities = "Module:utilities",
+	},
+	loadData = {
+		headword_data = "Module:headword/data",
+	},
+	lazy = {
+		lang = function() return require("Module:languages").getByCode("de") end,
+	},
+}
 
 local pretend_from_headword = false -- may be set during debugging
 local force_cat = false -- may be set during debugging
 
-local u = m_str_utils.char
-local rfind = m_str_utils.find
-local rmatch = m_str_utils.match
-local rsubn = m_str_utils.gsub
-local usub = m_str_utils.sub
+local u = M.string_utilities.char
+local rfind = M.string_utilities.find
+local rmatch = M.string_utilities.match
+local rsubn = M.string_utilities.gsub
+local unpack = unpack or table.unpack -- Lua 5.2 compatibility
+local usub = M.string_utilities.sub
 
 local SUB_ESCAPED_PERIOD = u(0xFFF0)
 local SUB_ESCAPED_COMMA = u(0xFFF1)
 
-local archaic_dative_note = "[now rare, [[Wiktionary:About German#Dative_singular_-e_in_noun_declension|see notes]]]"
+local archaic_dative_note = "[now rare, [[Wiktionary:German entry guidelines#Dative_singular_-e_in_noun_declension|see notes]]]"
 
 
 -- version of rsubn() that discards all but the first return value
@@ -67,7 +84,7 @@ end
 
 
 local function track(page)
-	require("Module:debug").track("de-noun/" .. page)
+	M.debug.track("de-noun/" .. page)
 	return true
 end
 
@@ -83,7 +100,7 @@ local gender_spec_to_full_gender = {
 	n = "neuter",
 }
 
-local case_set_with_abl_voc = m_table.listToSet(cases_with_abl_voc)
+local case_set_with_abl_voc = M.table.listToSet(cases_with_abl_voc)
 
 
 local function add_equiv(slot_list)
@@ -168,17 +185,17 @@ end
 
 -- Construct expanded slot lists including linked variants.
 
-local noun_slot_list_with_linked = m_table.shallowcopy(noun_slot_list)
+local noun_slot_list_with_linked = M.table.shallowCopy(noun_slot_list)
 table.insert(noun_slot_list_with_linked, {"nom_s_linked", "nom|s"})
 table.insert(noun_slot_list_with_linked, {"nom_p_linked", "nom|p"})
 
-local surname_slot_list_with_linked = m_table.shallowcopy(surname_slot_list)
+local surname_slot_list_with_linked = M.table.shallowCopy(surname_slot_list)
 table.insert(surname_slot_list_with_linked, {"nom_m_s_linked", "nom|m|s"})
 
-local langname_slot_list_with_linked = m_table.shallowcopy(langname_slot_list)
+local langname_slot_list_with_linked = M.table.shallowCopy(langname_slot_list)
 table.insert(langname_slot_list_with_linked, {"nom_s_linked", "nom|s"})
 
-local adjectival_slot_list_with_linked = m_table.shallowcopy(adjectival_slot_list)
+local adjectival_slot_list_with_linked = M.table.shallowCopy(adjectival_slot_list)
 table.insert(adjectival_slot_list_with_linked, {"str_nom_s_linked", "str|nom|s"})
 table.insert(adjectival_slot_list_with_linked, {"str_nom_p_linked", "str|nom|p"})
 
@@ -196,16 +213,16 @@ local function add_slot_articles(slot_list, cases, numbers)
 	end
 end
 
-local noun_slot_list_with_linked_and_articles = m_table.shallowcopy(noun_slot_list_with_linked)
+local noun_slot_list_with_linked_and_articles = M.table.shallowCopy(noun_slot_list_with_linked)
 add_slot_articles(noun_slot_list_with_linked_and_articles, cases_with_abl_voc, numbers)
 
-local surname_slot_list_with_linked_and_articles = m_table.shallowcopy(surname_slot_list_with_linked)
+local surname_slot_list_with_linked_and_articles = M.table.shallowCopy(surname_slot_list_with_linked)
 add_slot_articles(surname_slot_list_with_linked_and_articles, basic_cases, {"m_s", "f_s", "p"})
 
-local langname_slot_list_with_linked_and_articles = m_table.shallowcopy(langname_slot_list_with_linked)
+local langname_slot_list_with_linked_and_articles = M.table.shallowCopy(langname_slot_list_with_linked)
 add_slot_articles(langname_slot_list_with_linked_and_articles, basic_cases, {"s"})
 
-local adjectival_slot_list_with_linked_and_articles = m_table.shallowcopy(adjectival_slot_list_with_linked)
+local adjectival_slot_list_with_linked_and_articles = M.table.shallowCopy(adjectival_slot_list_with_linked)
 add_slot_articles(adjectival_slot_list_with_linked_and_articles, basic_cases, numbers)
 
 
@@ -225,9 +242,9 @@ local function combine_stem_ending(props, stem, ending)
 	if ending:find("^%^") then
 		-- Umlaut requested
 		ending = rsub(ending, "^%^", "")
-		stem = com.apply_umlaut(stem)
+		stem = M.com.apply_umlaut(stem)
 	end
-	if props.ss and stem:find("ß$") and rfind(ending, "^" .. com.V) then
+	if props.ss and stem:find("ß$") and rfind(ending, "^" .. M.com.V) then
 		stem = rsub(stem, "ß$", "ss")
 	end
 	return stem .. ending
@@ -262,17 +279,17 @@ local function add(base, slot, stem, ending, gender, footnotes, process_combined
 		return retval
 	end
 
-	footnotes = iut.combine_footnotes(base.footnotes, footnotes)
-	local ending_obj = iut.combine_form_and_footnotes(ending, footnotes)
+	footnotes = M.iut.combine_footnotes(base.footnotes, footnotes)
+	local ending_obj = M.iut.combine_form_and_footnotes(ending, footnotes)
 	-- If we're declining an adjectival noun or adjective-noun combination, and the slot is a noun slot, convert it to
 	-- the equivalent adjective slots (e.g. gen_s -> str_gen_s/wk_gen_s/mix_gen_s). But don't do that for "m_equiv",
 	-- "f_equiv", "n_equiv", which are the same in nouns and adjectives.
 	if base.props.overall_adj and noun_slot_set[slot] and not rfind(slot, "equiv$") then
 		for _, state in ipairs(states) do
-			iut.add_forms(base.forms, state .. "_" .. slot, stem or base.lemma, ending_obj, do_combine_stem_ending)
+			M.iut.add_forms(base.forms, state .. "_" .. slot, stem or base.lemma, ending_obj, do_combine_stem_ending)
 		end
 	else
-		iut.add_forms(base.forms, slot, stem or base.lemma, ending_obj, do_combine_stem_ending)
+		M.iut.add_forms(base.forms, slot, stem or base.lemma, ending_obj, do_combine_stem_ending)
 	end
 end
 
@@ -305,10 +322,10 @@ local function process_spec(endings, literal_endings, default, literal_default, 
 				-- where no default is available.
 				error("Form '+' found for " .. desc .. " but no default is available")
 			end
-			process_spec(iut.convert_to_general_list_form(default, ending.footnotes), literal_default, nil, nil, desc, process)
+			process_spec(M.iut.convert_to_general_list_form(default, ending.footnotes), literal_default, nil, nil, desc, process)
 		else
 			local full_eform
-			if literal_endings or rfind(ending.form, "^" .. com.CAP) then
+			if literal_endings or rfind(ending.form, "^" .. M.com.CAP) then
 				full_eform = true
 			elseif rfind(ending.form, "^!") then
 				full_eform = true
@@ -393,7 +410,7 @@ local function add_archaic_dative_singular(base, gender, def_gen)
 			dat_ending = "e"
 		end
 		if dat_ending then
-			add(base, "dat_s", nil, dat_ending, gender, iut.combine_footnotes(ending.footnotes, {archaic_dative_note}))
+			add(base, "dat_s", nil, dat_ending, gender, M.iut.combine_footnotes(ending.footnotes, {archaic_dative_note}))
 		end
 	end
 end
@@ -403,7 +420,7 @@ local function get_n_ending(base, stem, is_sg)
 	if rfind(stem, "e$") then
 		-- typical feminine or weak masculine in -e
 		return "n"
-	elseif rfind(stem, "e[lr]$") and not rfind(stem, com.NV .. "[ei]e[lr]$") then
+	elseif rfind(stem, "e[lr]$") and not rfind(stem, M.com.NV .. "[ei]e[lr]$") then
 		-- [[Kammer]], [[Feier]], [[Leier]], but not [[Spur]], [[Beer]], [[Manier]], [[Schmier]] or [[Vier]]
 		-- similarly, [[Achsel]], [[Gabel]], [[Tafel]], etc. but not [[Ziel]]
 		return "n"
@@ -427,7 +444,7 @@ local function get_default_gen(base, gender)
 	elseif rfind(base.lemma, "nis$") then
 		-- neuter like [[Erlebnis]], [[Geheimnis]] or occasional masculine like [[Firnis]], [[Penis]]
 		return "ses"
-	elseif rfind(base.lemma, com.NV .. "us$") then
+	elseif rfind(base.lemma, M.com.NV .. "us$") then
 		-- [[Euphemismus]], [[Exitus]], [[Exodus]], etc.
 		return ""
 	elseif rfind(base.lemma, "[sßxz]$") then
@@ -459,11 +476,11 @@ local function get_default_pl(base, gender)
 	elseif rfind(base.lemma, "mus$") then
 		-- Algorithmus -> Algorithmen, Aphorismus -> Aphorismen
 		return "!" .. rsub(base.lemma, "us$", "en")
-	elseif rfind(base.lemma, com.NV .. "us$") then
+	elseif rfind(base.lemma, M.com.NV .. "us$") then
 		-- [[Abakus]] -> [[Abakusse]], [[Zirkus]] -> [[Zirkusse]], [[Autobus]] -> [[Autobusse]];
 		-- not [[Applaus]] (plural [[Applause]])
 		return "se"
-	elseif rfind(base.lemma, "e[lmnr]$") and not rfind(base.lemma, com.NV .. "[ei]e[lnmr]$") then
+	elseif rfind(base.lemma, "e[lmnr]$") and not rfind(base.lemma, M.com.NV .. "[ei]e[lnmr]$") then
 		-- check for weak ending -el, -em, -en, -er, e.g. [[Adler]], [[Meier]], [[Riedel]]; but exclude [[Heer]],
 		-- [[Bier]], [[Ziel]], which take -e by default
 		return ""
@@ -492,11 +509,11 @@ local function decline_plural(base, def_pl)
 	local function process_nom_pl_for_decl_type(stem_ending)
 		if base.props.saw_mn and base.number ~= "pl" then
 			if base.props.weak then
-				m_table.insertIfNot(base.decl_type, "weak")
+				M.table.insertIfNot(base.decl_type, "weak")
 			elseif stem_ending == base.lemma .. "n" or stem_ending == base.lemma .. "en" then
-				m_table.insertIfNot(base.decl_type, "mixed")
+				M.table.insertIfNot(base.decl_type, "mixed")
 			else
-				m_table.insertIfNot(base.decl_type, "strong")
+				M.table.insertIfNot(base.decl_type, "strong")
 			end
 		end
 		return stem_ending
@@ -682,7 +699,7 @@ local function decline_adjective(base)
 			ins(prop)
 		end
 	end
-	local adj_alternant_multiword_spec = require("Module:de-adjective").do_generate_forms(
+	local adj_alternant_multiword_spec = M.de_adjective.do_generate_forms(
 		{base.lemma .. "<" .. table.concat(adj_spec_parts) .. ">"}
 	)
 	local function copy(from_slot, to_slot)
@@ -765,7 +782,7 @@ local function handle_derived_slots_and_overrides(base)
 	-- We substitute the original lemma (before removing links) for forms that
 	-- are the same as the lemma, if the original lemma has links.
 	for _, slot in ipairs(get_lemma_slots(base.props)) do
-		iut.insert_forms(base.forms, slot .. "_linked", iut.map_forms(base.forms[slot], function(form)
+		M.iut.insert_forms(base.forms, slot .. "_linked", M.iut.map_forms(base.forms[slot], function(form)
 			if form == base.orig_lemma_no_links and rfind(base.orig_lemma, "%[%[") then
 				return base.orig_lemma
 			else
@@ -776,14 +793,14 @@ local function handle_derived_slots_and_overrides(base)
 end
 
 
--- Like iut.split_alternating_runs_and_strip_spaces(), but ensure that backslash-escaped commas and periods are not
+-- Like M.put.split_alternating_runs_and_strip_spaces(), but ensure that backslash-escaped commas and periods are not
 -- treated as separators.
 local function split_alternating_runs_with_escapes(segments, splitchar)
 	for i, segment in ipairs(segments) do
 		segments[i] = rsub(segment, "\\,", SUB_ESCAPED_COMMA)
 		segments[i] = rsub(segment, "\\%.", SUB_ESCAPED_PERIOD)
 	end
-	local separated_groups = iut.split_alternating_runs_and_strip_spaces(segments, splitchar)
+	local separated_groups = M.put.split_alternating_runs_and_strip_spaces(segments, splitchar)
 	for _, separated_group in ipairs(separated_groups) do
 		for i, segment in ipairs(separated_group) do
 			separated_group[i] = rsub(segment, SUB_ESCAPED_COMMA, ",")
@@ -840,7 +857,7 @@ local function parse_indicator_spec(angle_bracket_spec, lemma, pagename, proper_
 	end
 	local base = {forms = {}, overrides = {}, props = {prop = proper_noun}}
 	base.orig_lemma = lemma
-	base.orig_lemma_no_links = m_links.remove_links(lemma)
+	base.orig_lemma_no_links = M.links.remove_links(lemma)
 	base.lemma = base.orig_lemma_no_links
 	local inside = rmatch(angle_bracket_spec, "^<(.*)>$")
 	assert(inside)
@@ -882,17 +899,17 @@ local function parse_indicator_spec(angle_bracket_spec, lemma, pagename, proper_
 			parse_err("Unrecognized slot indicator '" .. indicator .. "': '" .. table.concat(segments) .. "'")
 		end
 		segments[1] = rest
-		return slot, indicator, com.fetch_specs(iut, segments, ":", "override", nil, parse_err)
+		return slot, indicator, M.com.fetch_specs(segments, ":", "override", nil, parse_err)
 	end
 
 	if inside ~= "" then
-		local segments = iut.parse_balanced_segment_run(inside, "[", "]")
+		local segments = M.put.parse_balanced_segment_run(inside, "[", "]")
 		local dot_separated_groups = split_alternating_runs_with_escapes(segments, "%.")
 		for i, dot_separated_group in ipairs(dot_separated_groups) do
 			local part = dot_separated_group[1]
 			if i == 1 then
 				local comma_separated_groups = split_alternating_runs_with_escapes(dot_separated_group, ",")
-				base.genders = com.fetch_specs(iut, comma_separated_groups[1], ":", "gender", nil, parse_err)
+				base.genders = M.com.fetch_specs(comma_separated_groups[1], ":", "gender", nil, parse_err)
 				local saw_sg = false
 				local saw_pl = false
 				local saw_gendered_pl = false
@@ -961,10 +978,10 @@ local function parse_indicator_spec(angle_bracket_spec, lemma, pagename, proper_
 					end
 				end
 				if #comma_separated_groups >= gen_index and gen_index > 1 then
-					base.gens = com.fetch_specs(iut, comma_separated_groups[gen_index], ":", "genitive", "allow blank", parse_err)
+					base.gens = M.com.fetch_specs(comma_separated_groups[gen_index], ":", "genitive", "allow blank", parse_err)
 				end
 				if #comma_separated_groups >= pl_index and pl_index > gen_index then
-					base.pls = com.fetch_specs(iut, comma_separated_groups[pl_index], ":", "plural", "allow blank", parse_err)
+					base.pls = M.com.fetch_specs(comma_separated_groups[pl_index], ":", "plural", "allow blank", parse_err)
 				end
 				if special_variant then
 					if #base.genders > 1 then
@@ -1005,7 +1022,7 @@ local function parse_indicator_spec(angle_bracket_spec, lemma, pagename, proper_
 				end
 			elseif base.props.adj and part:find("^stem:") then
 				dot_separated_group[1] = rsub(part, "^stem:", "")
-				base.adj_stem = com.fetch_specs(iut, dot_separated_group, ":", "adjectival stem", nil, parse_err)
+				base.adj_stem = M.com.fetch_specs(dot_separated_group, ":", "adjectival stem", nil, parse_err)
 			elseif base.props.adj and part:find("^suppress:") then
 				if #dot_separated_group > 1 then
 					parse_err("Can't specify footnotes with suppress: '" .. table.concat(dot_separated_group) .. "'")
@@ -1016,7 +1033,7 @@ local function parse_indicator_spec(angle_bracket_spec, lemma, pagename, proper_
 				if #dot_separated_group == 1 then
 					parse_err("Blank indicator")
 				end
-				base.footnotes = com.fetch_footnotes(dot_separated_group, parse_err)
+				base.footnotes = M.com.fetch_footnotes(dot_separated_group, parse_err)
 			elseif part:find(":") then
 				-- override
 				-- FIXME: Handle adjectival overrides
@@ -1135,11 +1152,11 @@ end
 
 
 local function detect_all_indicator_specs(alternant_multiword_spec)
-	iut.map_word_specs(alternant_multiword_spec, function(base)
+	M.iut.map_word_specs(alternant_multiword_spec, function(base)
 		detect_indicator_spec(alternant_multiword_spec, base)
 	end)
 	-- Now propagate some properties downwards.
-	iut.map_word_specs(alternant_multiword_spec, function(base)
+	M.iut.map_word_specs(alternant_multiword_spec, function(base)
 		base.props.overall_adj = alternant_multiword_spec.props.overall_adj
 	end)
 end
@@ -1253,7 +1270,7 @@ end
 -- until later (i.e. when propagate_properties() is called) whether an adjectival form in -e is feminine or plural.
 -- We set the footnotes (i.e. qualifiers) of the gender to the footnotes (if any) specified directly after '+'.
 local function determine_adjectival_genders(alternant_multiword_spec)
-	iut.map_word_specs(alternant_multiword_spec, function(base)
+	M.iut.map_word_specs(alternant_multiword_spec, function(base)
 		if base.props.adj and #base.genders == 0 then
 			base.genders = {{form = base.number == "pl" and "p" or base.autodetected_gender, footnotes = base.adj_footnotes}}
 		end
@@ -1327,12 +1344,12 @@ end
 -- '[[der]] [[und]] [[der]]' for conjoined nouns.
 local function compute_non_surname_articles(alternant_multiword_spec)
 	if alternant_multiword_spec.number ~=  "pl" then
-		iut.map_word_specs(alternant_multiword_spec, function(base)
+		M.iut.map_word_specs(alternant_multiword_spec, function(base)
 			for _, genderspec in ipairs(base.genders) do
 				for _, case in ipairs(cases_with_abl_voc) do
 					for _, def in ipairs(definitenesses) do
-						iut.insert_form(alternant_multiword_spec.forms, "art_" .. def .. "_" .. case .. "_s",
-							{form = com.articles[genderspec.form][def .. "_" .. case]})
+						M.iut.insert_form(alternant_multiword_spec.forms, "art_" .. def .. "_" .. case .. "_s",
+							{form = M.com.articles[genderspec.form][def .. "_" .. case]})
 					end
 				end
 			end
@@ -1340,8 +1357,8 @@ local function compute_non_surname_articles(alternant_multiword_spec)
 	end
 	for _, case in ipairs(basic_cases) do
 		for _, def in ipairs(definitenesses) do
-			iut.insert_form(alternant_multiword_spec.forms, "art_" .. def .. "_" .. case .. "_p",
-				{form = com.articles.p[def .. "_" .. case]})
+			M.iut.insert_form(alternant_multiword_spec.forms, "art_" .. def .. "_" .. case .. "_p",
+				{form = M.com.articles.p[def .. "_" .. case]})
 		end
 	end
 end
@@ -1353,14 +1370,14 @@ local function compute_surname_articles(alternant_multiword_spec)
 	for _, gender in ipairs {"m", "f"} do
 		for _, case in ipairs(basic_cases) do
 			for _, def in ipairs(definitenesses) do
-				iut.insert_form(alternant_multiword_spec.forms, "art_" .. def .. "_" .. case .. "_" .. gender .. "_s",
-					{form = "([[" .. com.articles[gender][def .. "_" .. case] .. "]])"})
+				M.iut.insert_form(alternant_multiword_spec.forms, "art_" .. def .. "_" .. case .. "_" .. gender .. "_s",
+					{form = "([[" .. M.com.articles[gender][def .. "_" .. case] .. "]])"})
 			end
 		end
 	end
 	for _, case in ipairs(basic_cases) do
-		iut.insert_form(alternant_multiword_spec.forms, "art_def_" .. case .. "_p",
-			{form = "([[" .. com.articles.p["def_" .. case] .. "]])"})
+		M.iut.insert_form(alternant_multiword_spec.forms, "art_def_" .. case .. "_p",
+			{form = "([[" .. M.com.articles.p["def_" .. case] .. "]])"})
 	end
 end
 
@@ -1404,7 +1421,7 @@ local function compute_categories_and_annotation(alternant_multiword_spec)
 
 	local function insert(cattype)
 		cattype = rsub(cattype, "~", alternant_multiword_spec.pos)
-		m_table.insertIfNot(alternant_multiword_spec.categories, "German " .. cattype)
+		M.table.insertIfNot(alternant_multiword_spec.categories, "German " .. cattype)
 	end
 	if not alternant_multiword_spec.props.is_proper and alternant_multiword_spec.number == "sg" then
 		insert("uncountable ~")
@@ -1433,26 +1450,26 @@ local function compute_categories_and_annotation(alternant_multiword_spec)
 			gender = rsub(gender, "%-p$", "")
 			table.insert(genderdesc_parts, gender_spec_to_full_gender[gender])
 		end
-		if genderspec.qualifiers then
+		if genderspec.q then
 			table.insert(genderdesc_parts, " ''(")
-			table.insert(genderdesc_parts, table.concat(genderspec.qualifiers, ", "))
+			table.insert(genderdesc_parts, table.concat(genderspec.q, ", "))
 			table.insert(genderdesc_parts, ")''")
 		end
 		table.insert(genderdescs, table.concat(genderdesc_parts))
 	end
 
 	local function insert_decl_type(decl_type)
-		m_table.insertIfNot(decldescs, decl_type)
-		m_table.insertIfNot(alternant_multiword_spec.decl_type, decl_type)
+		M.table.insertIfNot(decldescs, decl_type)
+		M.table.insertIfNot(alternant_multiword_spec.decl_type, decl_type)
 	end
 
 	local function do_word_spec(base)
 		if base.props.surname then
-			m_table.insertIfNot(decldescs, "surname")
+			M.table.insertIfNot(decldescs, "surname")
 		elseif base.props.toponym then
-			m_table.insertIfNot(decldescs, "toponym")
+			M.table.insertIfNot(decldescs, "toponym")
 		elseif base.props.langname then
-			m_table.insertIfNot(decldescs, "langname")
+			M.table.insertIfNot(decldescs, "langname")
 		elseif base.decl_type and #base.decl_type > 0 then
 			-- strong/weak/mixed declension type; should only be present on masculine or neuter nouns with a plural
 			for _, decl_type in ipairs(base.decl_type) do
@@ -1504,12 +1521,12 @@ local function compute_headword_genders(alternant_multiword_spec)
 	map_first_noun(alternant_multiword_spec, function(base)
 		for _, genderspec in ipairs(base.genders) do
 			-- Create the new spec to insert.
-			local spec = {spec = genderspec.form, qualifiers = genderspec.footnotes}
+			local spec = {spec = genderspec.form, q = genderspec.footnotes}
 			-- See if the gender of the spec is already present; if so, combine qualifiers.
 			local saw_existing = false
 			for _, existing_spec in ipairs(alternant_multiword_spec.genders) do
 				if existing_spec.spec == spec.spec then
-					existing_spec.qualifiers = iut.combine_footnotes(existing_spec.qualifiers, spec.qualifiers)
+					existing_spec.q = M.iut.combine_footnotes(existing_spec.q, spec.q)
 					saw_existing = true
 					break
 				end
@@ -1523,13 +1540,13 @@ local function compute_headword_genders(alternant_multiword_spec)
 	-- Now convert the footnotes in the gender specs to qualifiers. This involves removing brackets and expanding any
 	-- footnote abbreviations.
 	for _, genderspec in ipairs(alternant_multiword_spec.genders) do
-		if genderspec.qualifiers then
-			local processed_qualifiers = {}
-			for _, qualifier in ipairs(genderspec.qualifiers) do
-				m_table.insertIfNot(processed_qualifiers,
-					iut.expand_footnote_or_references(qualifier, "return raw", "no parse refs"))
+		if genderspec.q then
+			local processed_q = {}
+			for _, q in ipairs(genderspec.q) do
+				M.table.insertIfNot(processed_q,
+					M.iut.expand_footnote_or_references(q, "return raw", "no parse refs"))
 			end
-			genderspec.qualifiers = processed_qualifiers
+			genderspec.q = processed_q
 		end
 	end
 end
@@ -1548,7 +1565,7 @@ local function process_dim_m_f_n(alternant_multiword_spec, arg_specs, default, l
 	-- We don't want footnotes attached to a lemma to end up in the output. These footnotes typically get there if the
 	-- syntax `.[footnote]` is used, which attaches a footnote to every form.
 	local lemmas = export.get_lemmas(alternant_multiword_spec, nil, "remove footnotes")
-	lemmas = iut.map_forms(lemmas, function(form)
+	lemmas = M.iut.map_forms(lemmas, function(form)
 		return rsub(form, "e$", "")
 	end)
 
@@ -1556,9 +1573,9 @@ local function process_dim_m_f_n(alternant_multiword_spec, arg_specs, default, l
 		local function parse_err(msg)
 			error(msg .. ": " .. spec)
 		end
-		local segments = iut.parse_balanced_segment_run(spec, "[", "]")
+		local segments = M.put.parse_balanced_segment_run(spec, "[", "]")
 		-- Allow comma (preferred) or colon as separator.
-		local ending_specs = com.fetch_specs(iut, segments, "[,:]", desc, nil, parse_err)
+		local ending_specs = M.com.fetch_specs(segments, "[,:]", desc, nil, parse_err)
 
 		-- FIXME, this should propagate the 'ss' property upwards
 		local props = {}
@@ -1567,7 +1584,7 @@ local function process_dim_m_f_n(alternant_multiword_spec, arg_specs, default, l
 		end
 
 		local function process(stem, ending)
-			iut.add_forms(alternant_multiword_spec.forms, slot, stem or lemmas, ending, do_combine_stem_ending)
+			M.iut.add_forms(alternant_multiword_spec.forms, slot, stem or lemmas, ending, do_combine_stem_ending)
 		end
 
 		process_spec(ending_specs, nil, default, literal_default, desc, process)
@@ -1578,470 +1595,485 @@ end
 local function show_forms(alternant_multiword_spec)
 	local lemmas = export.get_lemmas(alternant_multiword_spec)
 	local props = {
-		lang = lang,
+		lang = M.lang,
 		lemmas = lemmas,
 		slot_list = alternant_multiword_spec.props.surname and surname_slot_list_with_linked_and_articles
 			or alternant_multiword_spec.props.langname and langname_slot_list_with_linked_and_articles
 			or alternant_multiword_spec.props.overall_adj and adjectival_slot_list_with_linked_and_articles
 			or noun_slot_list_with_linked_and_articles,
 	}
-	iut.show_forms(alternant_multiword_spec.forms, props)
+	M.iut.show_forms(alternant_multiword_spec.forms, props)
 end
 
 
 local noun_template_both = [=[
-<div class="NavFrame">
-<div class="NavHead">{title}{annotation}</div>
-<div class="NavContent">
-{\op}| border="1px solid #505050" style="border-collapse:collapse; background:#FAFAFA; text-align:center; width:100%" class="inflection-table inflection-table-de inflection-table-de-{decl_type}"
-! style="background:#AAB8C0;width:15%" |
-! colspan="3" style="background:#AAB8C0;width:46%" | singular
-! colspan="2" style="background:#AAB8C0;width:39%" | plural
+! class="outer" style="width:15%" |
+! colspan=3 class="outer" style="width:46%" | singular
+! colspan=2 class="outer" style="width:39%" | plural
 |-
-! style="background:#BBC9D0" |
-! style="background:#BBC9D0;width:7%" | [[indefinite article|indef.]]
-! style="background:#BBC9D0;width:7%" | [[definite article|def.]]
-! style="background:#BBC9D0;width:32%" | noun
-! style="background:#BBC9D0;width:7%" | [[definite article|def.]]
-! style="background:#BBC9D0;width:32%" | noun
-|-
-! style="background:#BBC9D0" | nominative
-| style="background:#EEEEEE" | {art_ind_nom_s}
-| style="background:#EEEEEE" | {art_def_nom_s}
-| {nom_s}
-| style="background:#EEEEEE" | {art_def_nom_p}
-| {nom_p}
-|-
-! style="background:#BBC9D0" | genitive
-| style="background:#EEEEEE" | {art_ind_gen_s}
-| style="background:#EEEEEE" | {art_def_gen_s}
-| {gen_s}
-| style="background:#EEEEEE" | {art_def_gen_p}
-| {gen_p}
-|-
-! style="background:#BBC9D0" | dative
-| style="background:#EEEEEE" | {art_ind_dat_s}
-| style="background:#EEEEEE" | {art_def_dat_s}
-| {dat_s}
-| style="background:#EEEEEE" | {art_def_dat_p}
-| {dat_p}
-|-
-! style="background:#BBC9D0" | accusative
-| style="background:#EEEEEE" | {art_ind_acc_s}
-| style="background:#EEEEEE" | {art_def_acc_s}
-| {acc_s}
-| style="background:#EEEEEE" | {art_def_acc_p}
-| {acc_p}
-|{\cl}{notes_clause}</div></div>]=]
+!
+! style="width:7%" | [[indefinite article|indef.]]
+! style="width:7%" | [[definite article|def.]]
+! style="width:32%" | noun
+! style="width:7%" | [[definite article|def.]]
+! style="width:32%" | noun
+|- data-case="nom"
+! nominative
+| class="secondary" | {art_ind_nom_s}
+| class="secondary" | {art_def_nom_s}
+| data-accel-col=1 | {nom_s}
+| class="secondary" | {art_def_nom_p}
+| data-accel-col=3 | {nom_p}
+|- data-case="gen"
+! genitive
+| class="secondary" | {art_ind_gen_s}
+| class="secondary" | {art_def_gen_s}
+| data-accel-col=1 | {gen_s}
+| class="secondary" | {art_def_gen_p}
+| data-accel-col=3 | {gen_p}
+|- data-case="dat"
+! dative
+| class="secondary" | {art_ind_dat_s}
+| class="secondary" | {art_def_dat_s}
+| data-accel-col=1 | {dat_s}
+| class="secondary" | {art_def_dat_p}
+| data-accel-col=3 | {dat_p}
+|- data-case="acc"
+! accusative
+| class="secondary" | {art_ind_acc_s}
+| class="secondary" | {art_def_acc_s}
+| data-accel-col=1 | {acc_s}
+| class="secondary" | {art_def_acc_p}
+| data-accel-col=3 | {acc_p}
+]=]
 
 
 local noun_template_both_no_indef = [=[
-<div class="NavFrame" style="width:93%">
-<div class="NavHead">{title}{annotation}</div>
-<div class="NavContent">
-{\op}| border="1px solid #505050" style="border-collapse:collapse; background:#FAFAFA; text-align:center; width:100%" class="inflection-table inflection-table-de inflection-table-de-{decl_type}"
-! style="background:#AAB8C0;width:15%" |
-! colspan="2" style="background:#AAB8C0;width:39%" | singular
-! colspan="2" style="background:#AAB8C0;width:39%" | plural
+! class="outer" style="width:15%" |
+! colspan=2 class="outer" style="width:39%" | singular
+! colspan=2 class="outer" style="width:39%" | plural
 |-
-! style="background:#BBC9D0" |
-! style="background:#BBC9D0;width:7%" | [[definite article|def.]]
-! style="background:#BBC9D0;width:32%" | noun
-! style="background:#BBC9D0;width:7%" | [[definite article|def.]]
-! style="background:#BBC9D0;width:32%" | noun
-|-
-! style="background:#BBC9D0" | nominative
-| style="background:#EEEEEE" | {art_def_nom_s}
-| {nom_s}
-| style="background:#EEEEEE" | {art_def_nom_p}
-| {nom_p}
-|-
-! style="background:#BBC9D0" | genitive
-| style="background:#EEEEEE" | {art_def_gen_s}
-| {gen_s}
-| style="background:#EEEEEE" | {art_def_gen_p}
-| {gen_p}
-|-
-! style="background:#BBC9D0" | dative
-| style="background:#EEEEEE" | {art_def_dat_s}
-| {dat_s}
-| style="background:#EEEEEE" | {art_def_dat_p}
-| {dat_p}
-|-
-! style="background:#BBC9D0" | accusative
-| style="background:#EEEEEE" | {art_def_acc_s}
-| {acc_s}
-| style="background:#EEEEEE" | {art_def_acc_p}
-| {acc_p}
-|{\cl}{notes_clause}</div></div>]=]
+!
+! style="width:7%" | [[definite article|def.]]
+! style="width:32%" | noun
+! style="width:7%" | [[definite article|def.]]
+! style="width:32%" | noun
+|- data-case="nom"
+! nominative
+| class="secondary" | {art_def_nom_s}
+| data-accel-col=1 | {nom_s}
+| class="secondary" | {art_def_nom_p}
+| data-accel-col=3 | {nom_p}
+|- data-case="gen"
+! genitive
+| class="secondary" | {art_def_gen_s}
+| data-accel-col=1 | {gen_s}
+| class="secondary" | {art_def_gen_p}
+| data-accel-col=3 | {gen_p}
+|- data-case="dat"
+! dative
+| class="secondary" | {art_def_dat_s}
+| data-accel-col=1 | {dat_s}
+| class="secondary" | {art_def_dat_p}
+| data-accel-col=3 | {dat_p}
+|- data-case="acc"
+! accusative
+| class="secondary" | {art_def_acc_s}
+| data-accel-col=1 | {acc_s}
+| class="secondary" | {art_def_acc_p}
+| data-accel-col=3 | {acc_p}
+]=]
 
 
 local noun_template_abl_voc = [=[
 
-|-
-! style="background:#BBC9D0" | ablative
-| style="background:#EEEEEE" | {art_ind_abl_s}
-| style="background:#EEEEEE" | {art_def_abl_s}
-| {abl_s}
-|-
-! style="background:#BBC9D0" | vocative
-| style="background:#EEEEEE" | {art_ind_voc_s}
-| style="background:#EEEEEE" | {art_def_voc_s}
-| {voc_s}]=]
+|- data-case="abl"
+! ablative
+| class="secondary" | {art_ind_abl_s}
+| class="secondary" | {art_def_abl_s}
+| data-accel-col=1 | {abl_s}
+|- data-case="voc"
+! vocative
+| class="secondary" | {art_ind_voc_s}
+| class="secondary" | {art_def_voc_s}
+| data-accel-col=1 | {voc_s}]=]
 
 
 local noun_template_sg = [=[
-<div class="NavFrame" style="width:61%">
-<div class="NavHead">{title}{annotation}</div>
-<div class="NavContent">
-{\op}| border="1px solid #505050" style="border-collapse:collapse; background:#FAFAFA; text-align:center; width:100%" class="inflection-table inflection-table-de inflection-table-de-{decl_type}"
-! style="background:#AAB8C0;width:24.6%" |
-! colspan="3" style="background:#AAB8C0;" | singular
+! class="outer" style="width:24.6%" |
+! colspan=3 class="outer" | singular
 |-
-! style="background:#BBC9D0" |
-! style="background:#BBC9D0;width:11.5%" | [[indefinite article|indef.]]
-! style="background:#BBC9D0;width:11.5%" | [[definite article|def.]]
-! style="background:#BBC9D0;width:52.5%" | noun
-|-
-! style="background:#BBC9D0" | nominative
-| style="background:#EEEEEE" | {art_ind_nom_s}
-| style="background:#EEEEEE" | {art_def_nom_s}
-| {nom_s}
-|-
-! style="background:#BBC9D0" | genitive
-| style="background:#EEEEEE" | {art_ind_gen_s}
-| style="background:#EEEEEE" | {art_def_gen_s}
-| {gen_s}
-|-
-! style="background:#BBC9D0" | dative
-| style="background:#EEEEEE" | {art_ind_dat_s}
-| style="background:#EEEEEE" | {art_def_dat_s}
-| {dat_s}
-|-
-! style="background:#BBC9D0" | accusative
-| style="background:#EEEEEE" | {art_ind_acc_s}
-| style="background:#EEEEEE" | {art_def_acc_s}
-| {acc_s}{abl_voc_clause}
-|{\cl}{notes_clause}</div></div>]=]
+!
+! style="width:11.5%" | [[indefinite article|indef.]]
+! style="width:11.5%" | [[definite article|def.]]
+! style="width:52.5%" | noun
+|- data-case="nom"
+! nominative
+| class="secondary" | {art_ind_nom_s}
+| class="secondary" | {art_def_nom_s}
+| data-accel-col=1 | {nom_s}
+|- data-case="gen"
+! genitive
+| class="secondary" | {art_ind_gen_s}
+| class="secondary" | {art_def_gen_s}
+| data-accel-col=1 | {gen_s}
+|- data-case="dat"
+! dative
+| class="secondary" | {art_ind_dat_s}
+| class="secondary" | {art_def_dat_s}
+| data-accel-col=1 | {dat_s}
+|- data-case="acc"
+! accusative
+| class="secondary" | {art_ind_acc_s}
+| class="secondary" | {art_def_acc_s}
+| data-accel-col=1 | {acc_s}{abl_voc_clause}
+]=]
 
 
 local noun_template_sg_no_indef = [=[
-<div class="NavFrame" style="width:50%">
-<div class="NavHead">{title}{annotation}</div>
-<div class="NavContent">
-{\op}| border="1px solid #505050" style="border-collapse:collapse; background:#FAFAFA; text-align:center; width:100%" class="inflection-table inflection-table-de inflection-table-de-{decl_type}"
-! style="background:#AAB8C0;width:24.6%" |
-! colspan="2" style="background:#AAB8C0;" | singular
+! class="outer" style="width:24.6%" |
+! colspan=2 class="outer" | singular
 |-
-! style="background:#BBC9D0" |
-! style="background:#BBC9D0;width:11.5%" | [[definite article|def.]]
-! style="background:#BBC9D0;width:52.5%" | noun
-|-
-! style="background:#BBC9D0" | nominative
-| style="background:#EEEEEE" | {art_def_nom_s}
-| {nom_s}
-|-
-! style="background:#BBC9D0" | genitive
-| style="background:#EEEEEE" | {art_def_gen_s}
-| {gen_s}
-|-
-! style="background:#BBC9D0" | dative
-| style="background:#EEEEEE" | {art_def_dat_s}
-| {dat_s}
-|-
-! style="background:#BBC9D0" | accusative
-| style="background:#EEEEEE" | {art_def_acc_s}
-| {acc_s}{abl_voc_clause}
-|{\cl}{notes_clause}</div></div>]=]
+!
+! style="width:11.5%" | [[definite article|def.]]
+! style="width:52.5%" | noun
+|- data-case="nom"
+! nominative
+| class="secondary" | {art_def_nom_s}
+| data-accel-col=1 | {nom_s}
+|- data-case="gen"
+! genitive
+| class="secondary" | {art_def_gen_s}
+| data-accel-col=1 | {gen_s}
+|- data-case="dat"
+! dative
+| class="secondary" | {art_def_dat_s}
+| data-accel-col=1 | {dat_s}
+|- data-case="acc"
+! accusative
+| class="secondary" | {art_def_acc_s}
+| data-accel-col=1 | {acc_s}{abl_voc_clause}
+]=]
 
 
 local noun_template_pl = [=[
-<div class="NavFrame" style="width:61%">
-<div class="NavHead">{title}{annotation}</div>
-<div class="NavContent">
-{\op}| border="1px solid #505050" style="border-collapse:collapse; background:#FAFAFA; text-align:center; width:100%" class="inflection-table inflection-table-de inflection-table-de-{decl_type}"
-! style="background:#AAB8C0;width:24.6%" |
-! colspan="2" style="background:#AAB8C0;" | plural
+! class="outer" style="width:24.6%" |
+! colspan=2 class="outer" | plural
 |-
-! style="background:#BBC9D0" |
-! style="background:#BBC9D0;width:11.5%" | [[definite article|def.]]
-! style="background:#BBC9D0;width:52.5%" | noun
-|-
-! style="background:#BBC9D0" | nominative
-| style="background:#EEEEEE" | {art_def_nom_p}
-| {nom_p}
-|-
-! style="background:#BBC9D0" | genitive
-| style="background:#EEEEEE" | {art_def_gen_p}
-| {gen_p}
-|-
-! style="background:#BBC9D0" | dative
-| style="background:#EEEEEE" | {art_def_dat_p}
-| {dat_p}
-|-
-! style="background:#BBC9D0" | accusative
-| style="background:#EEEEEE" | {art_def_acc_p}
-| {acc_p}
-|{\cl}{notes_clause}</div></div>]=]
+!
+! style="width:11.5%" | [[definite article|def.]]
+! style="width:52.5%" | noun
+|- data-case="nom"
+! nominative
+| class="secondary" | {art_def_nom_p}
+| data-accel-col=3 | {nom_p}
+|- data-case="gen"
+! genitive
+| class="secondary" | {art_def_gen_p}
+| data-accel-col=3 | {gen_p}
+|- data-case="dat"
+! dative
+| class="secondary" | {art_def_dat_p}
+| data-accel-col=3 | {dat_p}
+|- data-case="acc"
+! accusative
+| class="secondary" | {art_def_acc_p}
+| data-accel-col=3 | {acc_p}
+]=]
 
 
 local noun_template_surname = [=[
-<div class="NavFrame">
-<div class="NavHead">{title}{annotation}</div>
-<div class="NavContent">
-{\op}| border="1px solid #505050" style="border-collapse:collapse; background:#FAFAFA; text-align:center; width:100%" class="inflection-table inflection-table-de inflection-table-de-{decl_type}"
-! rowspan="2" style="background:#AAB8C0;width:11%" |
-! colspan="6" style="background:#AAB8C0" | singular
-! colspan="2" rowspan="2" style="background:#AAB8C0" | plural
+! rowspan=2 class="outer" style="width:11%" |
+! colspan=6 class="outer" | singular
+! colspan=2 rowspan=2 class="outer" | plural
 |-
-! colspan="3" style="background:#AAB8C0" | masculine
-! colspan="3" style="background:#AAB8C0" | feminine
+! colspan=3 class="outer" | masculine
+! colspan=3 class="outer" | feminine
 |-
-! style="background:#BBC9D0" |
-! style="background:#BBC9D0;width:4%" | [[indefinite article|indef.]]
-! style="background:#BBC9D0;width:4%" | [[definite article|def.]]
-! style="background:#BBC9D0;width:23%" | noun
-! style="background:#BBC9D0;width:4%" | [[indefinite article|indef.]]
-! style="background:#BBC9D0;width:4%" | [[definite article|def.]]
-! style="background:#BBC9D0;width:23%" | noun
-! style="background:#BBC9D0;width:4%" | [[definite article|def.]]
-! style="background:#BBC9D0;width:23%" | noun
-|-
-! style="background:#BBC9D0" | nominative
-| style="background:#EEEEEE" | {art_ind_nom_m_s}
-| style="background:#EEEEEE" | {art_def_nom_m_s}
-| {nom_m_s}
-| style="background:#EEEEEE" | {art_ind_nom_f_s}
-| style="background:#EEEEEE" | {art_def_nom_f_s}
-| {nom_f_s}
-| style="background:#EEEEEE" | {art_def_nom_p}
-| {nom_p}
-|-
-! style="background:#BBC9D0" | genitive
-| style="background:#EEEEEE" | {art_ind_gen_m_s}
-| style="background:#EEEEEE" | {art_def_gen_m_s}
-| {gen_m_s}
-| style="background:#EEEEEE" | {art_ind_gen_f_s}
-| style="background:#EEEEEE" | {art_def_gen_f_s}
-| {gen_f_s}
-| style="background:#EEEEEE" | {art_def_gen_p}
-| {gen_p}
-|-
-! style="background:#BBC9D0" | dative
-| style="background:#EEEEEE" | {art_ind_dat_m_s}
-| style="background:#EEEEEE" | {art_def_dat_m_s}
-| {dat_m_s}
-| style="background:#EEEEEE" | {art_ind_dat_f_s}
-| style="background:#EEEEEE" | {art_def_dat_f_s}
-| {dat_f_s}
-| style="background:#EEEEEE" | {art_def_dat_p}
-| {dat_p}
-|-
-! style="background:#BBC9D0" | accusative
-| style="background:#EEEEEE" | {art_ind_acc_m_s}
-| style="background:#EEEEEE" | {art_def_acc_m_s}
-| {acc_m_s}
-| style="background:#EEEEEE" | {art_ind_acc_f_s}
-| style="background:#EEEEEE" | {art_def_acc_f_s}
-| {acc_f_s}
-| style="background:#EEEEEE" | {art_def_acc_p}
-| {acc_p}
-|{\cl}{notes_clause}</div></div>]=]
+!
+! style="width:4%" | [[indefinite article|indef.]]
+! style="width:4%" | [[definite article|def.]]
+! style="width:23%" | noun
+! style="width:4%" | [[indefinite article|indef.]]
+! style="width:4%" | [[definite article|def.]]
+! style="width:23%" | noun
+! style="width:4%" | [[definite article|def.]]
+! style="width:23%" | noun
+|- data-case="nom"
+! nominative
+| class="secondary" | {art_ind_nom_m_s}
+| class="secondary" | {art_def_nom_m_s}
+| data-accel-col=1 | {nom_m_s}
+| class="secondary" | {art_ind_nom_f_s}
+| class="secondary" | {art_def_nom_f_s}
+| data-accel-col=2 | {nom_f_s}
+| class="secondary" | {art_def_nom_p}
+| data-accel-col=3 | {nom_p}
+|- data-case="gen"
+! genitive
+| class="secondary" | {art_ind_gen_m_s}
+| class="secondary" | {art_def_gen_m_s}
+| data-accel-col=1 | {gen_m_s}
+| class="secondary" | {art_ind_gen_f_s}
+| class="secondary" | {art_def_gen_f_s}
+| data-accel-col=2 | {gen_f_s}
+| class="secondary" | {art_def_gen_p}
+| data-accel-col=3 | {gen_p}
+|- data-case="dat"
+! dative
+| class="secondary" | {art_ind_dat_m_s}
+| class="secondary" | {art_def_dat_m_s}
+| data-accel-col=1 | {dat_m_s}
+| class="secondary" | {art_ind_dat_f_s}
+| class="secondary" | {art_def_dat_f_s}
+| data-accel-col=2 | {dat_f_s}
+| class="secondary" | {art_def_dat_p}
+| data-accel-col=3 | {dat_p}
+|- data-case="acc"
+! accusative
+| class="secondary" | {art_ind_acc_m_s}
+| class="secondary" | {art_def_acc_m_s}
+| data-accel-col=1 | {acc_m_s}
+| class="secondary" | {art_ind_acc_f_s}
+| class="secondary" | {art_def_acc_f_s}
+| data-accel-col=2 | {acc_f_s}
+| class="secondary" | {art_def_acc_p}
+| data-accel-col=3 | {acc_p}
+]=]
 
 
 local noun_template_langname = [=[
-<div class="NavFrame" style="width:100%">
-<div class="NavHead">{title}{annotation}</div>
-<div class="NavContent">
-{\op}| border="1px solid #505050" style="border-collapse:collapse; background:#FAFAFA; text-align:center; width:100%" class="inflection-table inflection-table-de inflection-table-de-langname"
-! style="background:#AAB8C0;width:15%" | 
-! colspan="5" style="background:#AAB8C0;width:85%" | singular &nbsp; ''([[Wiktionary:About German#Declension of language names|explanation of the use and meaning of the forms]])''
+! class="outer" style="width:15%" | 
+! colspan=4 class="outer" style="width:85%" | singular &nbsp; ''([[Wiktionary:German entry guidelines#Declension of language names|explanation of the use and meaning of the forms]])''
 |-
-! style="background:#BBC9D0" |
-! style="background:#BBC9D0;width:14%" | (usually without article)
-! style="background:#BBC9D0;width:32%" | noun
-! style="background:#BBC9D0;width:7%" | [[definite article|def.]]
-! style="background:#BBC9D0;width:32%" | noun
-|-
-! style="background:#BBC9D0" | nominative
-| style="background:#EEEEEE" | ({art_def_nom_s})
-| {nom_s}
-| style="background:#EEEEEE" | {art_def_nom_s}
-| {nom_s_alt}
-|-
-! style="background:#BBC9D0" | genitive
-| style="background:#EEEEEE" | ({art_def_gen_s})
-| {gen_s}
-| style="background:#EEEEEE" | {art_def_gen_s}
-| {gen_s_alt}
-|-
-! style="background:#BBC9D0" | dative
-| style="background:#EEEEEE" | ({art_def_dat_s})
-| {dat_s}
-| style="background:#EEEEEE" | {art_def_dat_s}
-| {dat_s_alt}
-|-
-! style="background:#BBC9D0" | accusative
-| style="background:#EEEEEE" | ({art_def_acc_s})
-| {acc_s}
-| style="background:#EEEEEE" | {art_def_acc_s}
-| {acc_s_alt}
-|{\cl}{notes_clause}</div></div>]=]
+!
+! style="width:14%" | (usually without article)
+! style="width:32%" | noun
+! style="width:7%" | [[definite article|def.]]
+! style="width:32%" | noun
+|- data-case="nom"
+! nominative
+| class="secondary" | ({art_def_nom_s})
+| data-accel-col=1 | {nom_s}
+| class="secondary" | {art_def_nom_s}
+| data-accel-col=1 | {nom_s_alt}
+|- data-case="gen"
+! genitive
+| class="secondary" | ({art_def_gen_s})
+| data-accel-col=1 | {gen_s}
+| class="secondary" | {art_def_gen_s}
+| data-accel-col=1 | {gen_s_alt}
+|- data-case="dat"
+! dative
+| class="secondary" | ({art_def_dat_s})
+| data-accel-col=1 | {dat_s}
+| class="secondary" | {art_def_dat_s}
+| data-accel-col=1 | {dat_s_alt}
+|- data-case="acc"
+! accusative
+| class="secondary" | ({art_def_acc_s})
+| data-accel-col=1 | {acc_s}
+| class="secondary" | {art_def_acc_s}
+| data-accel-col=1 | {acc_s_alt}
+]=]
 
 
 local adjectival_template_both = [=[
-<div class="NavFrame">
-<div class="NavHead">{title}{annotation}</div>
-<div class="NavContent">
-{\op}| border="1px solid #505050" style="border-collapse:collapse; background:#FAFAFA; text-align:center; width:100%" class="inflection-table"
-! style="background:#BBC9D0;width:15%" |
-! colspan="2" style="background:#BBC9D0" | singular
-! colspan="2" style="background:#BBC9D0" | plural
-|-
-! style="background:#AAB8C0" | {gender}
-! colspan="4" style="background:#AAB8C0" | strong declension
-|-
-! style="background:#BBC9D0" | nominative
-| colspan="2" | {str_nom_s}
-| colspan="2" | {str_nom_p}
-|-
-! style="background:#BBC9D0" | genitive
-| colspan="2" | {str_gen_s}
-| colspan="2" | {str_gen_p}
-|-
-! style="background:#BBC9D0" | dative
-| colspan="2" | {str_dat_s}
-| colspan="2" | {str_dat_p}
-|-
-! style="background:#BBC9D0" | accusative
-| colspan="2" | {str_acc_s}
-| colspan="2" | {str_acc_p}
-|-
-! style="background:#AAB8C0" |
-! colspan="4" style="background:#AAB8C0" | weak declension
-|-
-! style="background:#BBC9D0" | nominative
-| style="background:#EEEEEE;width:5em" | {art_def_nom_s}
-| {wk_nom_s}
-| style="background:#EEEEEE;width:5em" | {art_def_nom_p}
-| {wk_nom_p}
-|-
-! style="background:#BBC9D0" | genitive
-| style="background:#EEEEEE;width:5em" | {art_def_gen_s}
-| {wk_gen_s}
-| style="background:#EEEEEE;width:5em" | {art_def_gen_p}
-| {wk_gen_p}
-|-
-! style="background:#BBC9D0" | dative
-| style="background:#EEEEEE;width:5em" | {art_def_dat_s}
-| {wk_dat_s}
-| style="background:#EEEEEE;width:5em" | {art_def_dat_p}
-| {wk_dat_p}
-|-
-! style="background:#BBC9D0" | accusative
-| style="background:#EEEEEE;width:5em" | {art_def_acc_s}
-| {wk_acc_s}
-| style="background:#EEEEEE;width:5em" | {art_def_acc_p}
-| {wk_acc_p}
-|-
-! style="background:#AAB8C0" |
-! colspan="4" style="background:#AAB8C0" | mixed declension
-|-
-! style="background:#BBC9D0" | nominative
-| style="background:#EEEEEE;width:5em" | {art_ind_nom_s}
-| {mix_nom_s}
-| style="background:#EEEEEE;width:5em" | {art_ind_nom_p}
-| {mix_nom_p}
-|-
-! style="background:#BBC9D0" | genitive
-| style="background:#EEEEEE;width:5em" | {art_ind_gen_s}
-| {mix_gen_s}
-| style="background:#EEEEEE;width:5em" | {art_ind_gen_p}
-| {mix_gen_p}
-|-
-! style="background:#BBC9D0" | dative
-| style="background:#EEEEEE;width:5em" | {art_ind_dat_s}
-| {mix_dat_s}
-| style="background:#EEEEEE;width:5em" | {art_ind_dat_p}
-| {mix_dat_p}
-|-
-! style="background:#BBC9D0" | accusative
-| style="background:#EEEEEE;width:5em" | {art_ind_acc_s}
-| {mix_acc_s}
-| style="background:#EEEEEE;width:5em" | {art_ind_acc_p}
-| {mix_acc_p}
-|{\cl}{notes_clause}</div></div>]=]
+! style="width:15%" |
+! colspan=2 | singular
+! colspan=2 | plural
+|- data-wikt-palette-p="blue"
+! class="outer" | {gender}
+! colspan=4 class="outer" | strong declension
+|- data-wikt-palette-p="blue" data-case="nom"
+! nominative
+| colspan=2 data-accel-col=1 | {str_nom_s}
+| colspan=2 data-accel-col=3 | {str_nom_p}
+|- data-wikt-palette-p="blue" data-case="gen"
+! genitive
+| colspan=2 data-accel-col=1 | {str_gen_s}
+| colspan=2 data-accel-col=3 | {str_gen_p}
+|- data-wikt-palette-p="blue" data-case="dat"
+! dative
+| colspan=2 data-accel-col=1 | {str_dat_s}
+| colspan=2 data-accel-col=3 | {str_dat_p}
+|- data-wikt-palette-p="blue" data-case="acc"
+! accusative
+| colspan=2 data-accel-col=1 | {str_acc_s}
+| colspan=2 data-accel-col=3 | {str_acc_p}
+|- data-wikt-palette-p="green"
+! class="outer" |
+! colspan=4 class="outer" | weak declension
+|- data-wikt-palette-p="green" data-case="nom"
+! nominative
+| class="secondary" style="width:5em" | {art_def_nom_s}
+| data-accel-col=4 | {wk_nom_s}
+| class="secondary" style="width:5em" | {art_def_nom_p}
+| data-accel-col=5 | {wk_nom_p}
+|- data-wikt-palette-p="green" data-case="gen"
+! genitive
+| class="secondary" style="width:5em" | {art_def_gen_s}
+| data-accel-col=4 | {wk_gen_s}
+| class="secondary" style="width:5em" | {art_def_gen_p}
+| data-accel-col=5 | {wk_gen_p}
+|- data-wikt-palette-p="green" data-case="dat"
+! dative
+| class="secondary" style="width:5em" | {art_def_dat_s}
+| data-accel-col=4 | {wk_dat_s}
+| class="secondary" style="width:5em" | {art_def_dat_p}
+| data-accel-col=5 | {wk_dat_p}
+|- data-wikt-palette-p="green" data-case="acc"
+! accusative
+| class="secondary" style="width:5em" | {art_def_acc_s}
+| data-accel-col=4 | {wk_acc_s}
+| class="secondary" style="width:5em" | {art_def_acc_p}
+| data-accel-col=5 | {wk_acc_p}
+|- data-wikt-palette-p="orange"
+! class="outer" |
+! colspan=4 class="outer" | mixed declension
+|- data-wikt-palette-p="orange" data-case="nom"
+! nominative
+| class="secondary" style="width:5em" | {art_ind_nom_s}
+| data-accel-col=6 | {mix_nom_s}
+| class="secondary" style="width:5em" | {art_ind_nom_p}
+| data-accel-col=7 | {mix_nom_p}
+|- data-wikt-palette-p="orange" data-case="gen"
+! genitive
+| class="secondary" style="width:5em" | {art_ind_gen_s}
+| data-accel-col=6 | {mix_gen_s}
+| class="secondary" style="width:5em" | {art_ind_gen_p}
+| data-accel-col=7 | {mix_gen_p}
+|- data-wikt-palette-p="orange" data-case="dat"
+! dative
+| class="secondary" style="width:5em" | {art_ind_dat_s}
+| data-accel-col=6 | {mix_dat_s}
+| class="secondary" style="width:5em" | {art_ind_dat_p}
+| data-accel-col=7 | {mix_dat_p}
+|- data-wikt-palette-p="orange" data-case="acc"
+! accusative
+| class="secondary" style="width:5em" | {art_ind_acc_s}
+| data-accel-col=6 | {mix_acc_s}
+| class="secondary" style="width:5em" | {art_ind_acc_p}
+| data-accel-col=7 | {mix_acc_p}
+]=]
 
 
 local adjectival_template_sg = [=[
-<div class="NavFrame" style="width:500px">
-<div class="NavHead">{title}{annotation}</div>
-<div class="NavContent">
-{| border="1px solid #505050" style="border-collapse:collapse; background:#FAFAFA; text-align:center; width:100%" class="inflection-table"
-! style="background:#BBC9D0;width:15%" |
-! colspan="2" style="background:#BBC9D0" | singular
-|-
-! style="background:#AAB8C0" | {gender}
-! colspan="2" style="background:#AAB8C0" | strong declension
-|-
-! style="background:#BBC9D0" | nominative
-| colspan="2" | {str_nom_s}
-|-
-! style="background:#BBC9D0" | genitive
-| colspan="2" | {str_gen_s}
-|-
-! style="background:#BBC9D0" | dative
-| colspan="2" | {str_dat_s}
-|-
-! style="background:#BBC9D0" | accusative
-| colspan="2" | {str_acc_s}
-|-
-! style="background:#AAB8C0" |
-! colspan="2" style="background:#AAB8C0" | weak declension
-|-
-! style="background:#BBC9D0" | nominative
-| style="background:#EEEEEE;width:5em" | {art_def_nom_s}
-| {wk_nom_s}
-|-
-! style="background:#BBC9D0" | genitive
-| style="background:#EEEEEE;width:5em" | {art_def_gen_s}
-| {wk_gen_s}
-|-
-! style="background:#BBC9D0" | dative
-| style="background:#EEEEEE;width:5em" | {art_def_dat_s}
-| {wk_dat_s}
-|-
-! style="background:#BBC9D0" | accusative
-| style="background:#EEEEEE;width:5em" | {art_def_acc_s}
-| {wk_acc_s}
-|-
-! style="background:#AAB8C0" |
-! colspan="2" style="background:#AAB8C0" | mixed declension
-|-
-! style="background:#BBC9D0" | nominative
-| style="background:#EEEEEE;width:5em" | {art_ind_nom_s}
-| {mix_nom_s}
-|-
-! style="background:#BBC9D0" | genitive
-| style="background:#EEEEEE;width:5em" | {art_ind_gen_s}
-| {mix_gen_s}
-|-
-! style="background:#BBC9D0" | dative
-| style="background:#EEEEEE;width:5em" | {art_ind_dat_s}
-| {mix_dat_s}
-|-
-! style="background:#BBC9D0" | accusative
-| style="background:#EEEEEE;width:5em" | {art_ind_acc_s}
-| {mix_acc_s}
-|{\cl}{notes_clause}</div></div>]=]
+! style="width:15%" |
+! colspan=2 | singular
+|- data-wikt-palette-p="blue"
+! class="outer" | {gender}
+! colspan=2 class="outer" | strong declension
+|- data-wikt-palette-p="blue" data-case="nom"
+! nominative
+| colspan=2 data-accel-col=1 | {str_nom_s}
+|- data-wikt-palette-p="blue" data-case="gen"
+! genitive
+| colspan=2 data-accel-col=1 | {str_gen_s}
+|- data-wikt-palette-p="blue" data-case="dat"
+! dative
+| colspan=2 data-accel-col=1 | {str_dat_s}
+|- data-wikt-palette-p="blue" data-case="acc"
+! accusative
+| colspan=2 data-accel-col=1 | {str_acc_s}
+|- data-wikt-palette-p="green"
+! class="outer" |
+! colspan=2 class="outer" | weak declension
+|- data-wikt-palette-p="green" data-case="nom"
+! nominative
+| class="secondary" style="width:5em" | {art_def_nom_s}
+| data-accel-col=4 | {wk_nom_s}
+|- data-wikt-palette-p="green" data-case="gen"
+! genitive
+| class="secondary" style="width:5em" | {art_def_gen_s}
+| data-accel-col=4 | {wk_gen_s}
+|- data-wikt-palette-p="green" data-case="dat"
+! dative
+| class="secondary" style="width:5em" | {art_def_dat_s}
+| data-accel-col=4 | {wk_dat_s}
+|- data-wikt-palette-p="green" data-case="acc"
+! accusative
+| class="secondary" style="width:5em" | {art_def_acc_s}
+| data-accel-col=4 | {wk_acc_s}
+|- data-wikt-palette-p="orange"
+! class="outer" |
+! colspan=2 class="outer" | mixed declension
+|- data-wikt-palette-p="orange" data-case="nom"
+! nominative
+| class="secondary" style="width:5em" | {art_ind_nom_s}
+| data-accel-col=6 | {mix_nom_s}
+|- data-wikt-palette-p="orange" data-case="gen"
+! genitive
+| class="secondary" style="width:5em" | {art_ind_gen_s}
+| data-accel-col=6 | {mix_gen_s}
+|- data-wikt-palette-p="orange" data-case="dat"
+! dative
+| class="secondary" style="width:5em" | {art_ind_dat_s}
+| data-accel-col=6 | {mix_dat_s}
+|- data-wikt-palette-p="orange" data-case="acc"
+! accusative
+| class="secondary" style="width:5em" | {art_ind_acc_s}
+| data-accel-col=6 | {mix_acc_s}
+]=]
 
 
-local notes_template = [===[
-<div style="width:100%;text-align:left;background:#d9ebff">
-<div style="display:inline-block;text-align:left;padding-left:1em;padding-right:1em">
-{footnote}
-</div></div>
-]===]
+local adjectival_template_pl = [=[
+! style="width:15%" |
+! colspan=2 | plural
+|- data-wikt-palette-p="blue"
+! class="outer" | {gender}
+! colspan=2 class="outer" | strong declension
+|- data-wikt-palette-p="blue" data-case="nom"
+! nominative
+| colspan=2 data-accel-col=3 | {str_nom_p}
+|- data-wikt-palette-p="blue" data-case="gen"
+! genitive
+| colspan=2 data-accel-col=3 | {str_gen_p}
+|- data-wikt-palette-p="blue" data-case="dat"
+! dative
+| colspan=2 data-accel-col=3 | {str_dat_p}
+|- data-wikt-palette-p="blue" data-case="acc"
+! accusative
+| colspan=2 data-accel-col=3 | {str_acc_p}
+|- data-wikt-palette-p="green"
+! class="outer" |
+! colspan=2 class="outer" | weak declension
+|- data-wikt-palette-p="green" data-case="nom"
+! nominative
+| class="secondary" style="width:5em" | {art_def_nom_p}
+| data-accel-col=5 | {wk_nom_p}
+|- data-wikt-palette-p="green" data-case="gen"
+! genitive
+| class="secondary" style="width:5em" | {art_def_gen_p}
+| data-accel-col=5 | {wk_gen_p}
+|- data-wikt-palette-p="green" data-case="dat"
+! dative
+| class="secondary" style="width:5em" | {art_def_dat_p}
+| data-accel-col=5 | {wk_dat_p}
+|- data-wikt-palette-p="green" data-case="acc"
+! accusative
+| class="secondary" style="width:5em" | {art_def_acc_p}
+| data-accel-col=5 | {wk_acc_p}
+|- data-wikt-palette-p="orange"
+! class="outer" |
+! colspan=2 class="outer" | mixed declension
+|- data-wikt-palette-p="orange" data-case="nom"
+! nominative
+| class="secondary" style="width:5em" | {art_ind_nom_p}
+| data-accel-col=7 | {mix_nom_p}
+|- data-wikt-palette-p="orange" data-case="gen"
+! genitive
+| class="secondary" style="width:5em" | {art_ind_gen_p}
+| data-accel-col=7 | {mix_gen_p}
+|- data-wikt-palette-p="orange" data-case="dat"
+! dative
+| class="secondary" style="width:5em" | {art_ind_dat_p}
+| data-accel-col=7 | {mix_dat_p}
+|- data-wikt-palette-p="orange" data-case="acc"
+! accusative
+| class="secondary" style="width:5em" | {art_ind_acc_p}
+| data-accel-col=7 | {mix_acc_p}
+]=]
 
 
 local function make_table(alternant_multiword_spec)
@@ -2068,7 +2100,7 @@ local function make_table(alternant_multiword_spec)
 	elseif alternant_multiword_spec.props.overall_adj then
 		table_spec =
 			alternant_multiword_spec.number == "sg" and adjectival_template_sg or
-			alternant_multiword_spec.number == "pl" and rsub(rsub(adjectival_template_sg, "singular", "plural"), "_s}", "_p}") or
+			alternant_multiword_spec.number == "pl" and adjectival_template_pl or
 			adjectival_template_both
 		if alternant_multiword_spec.number == "pl" then
 			forms.gender = ""
@@ -2086,14 +2118,19 @@ local function make_table(alternant_multiword_spec)
 			alternant_multiword_spec.number == "pl" and noun_template_pl or
 			(no_indef and noun_template_both_no_indef or noun_template_both)
 		if forms.abl_s ~= "—" or forms.voc_s ~= "—" then
-			forms.abl_voc_clause = m_string_utilities.format(noun_template_abl_voc, forms)
+			forms.abl_voc_clause = M.string_utilities.format(noun_template_abl_voc, forms)
 		else
 			forms.abl_voc_clause = ""
 		end
 	end
-	forms.notes_clause = forms.footnote ~= "" and
-		m_string_utilities.format(notes_template, forms) or ""
-	return m_string_utilities.format(table_spec, forms)
+	return M.string_utilities.format(M.inflection_table.make_top {
+		lang = "de",
+		title = "{title}{annotation}",
+		palette = "blue",
+		tall = "yes",
+	} .. table_spec .. M.inflection_table.make_bottom {
+		notes = forms.footnote ~= "" and "{footnote}" or nil,
+	}, forms)
 end
 
 
@@ -2104,7 +2141,8 @@ end
 function export.do_generate_forms(parent_args, pos, from_headword, is_proper, def)
 	local params = {
 		[1] = {required = true, default = "Haus<n,es,^er>"},
-		pagename = {},
+		pagename = true,
+		json = {type = "boolean"}, -- for bot use
 	}
 
 	if from_headword or pretend_from_headword then
@@ -2120,30 +2158,11 @@ function export.do_generate_forms(parent_args, pos, from_headword, is_proper, de
 		params["nolinkhead"] = {type = "boolean"}
 	end
 
-	local args = require("Module:parameters").process(parent_args, params)
+	local args = M.parameters.process(parent_args, params)
 
-	local arg1 = args[1]
-	local need_surrounding_angle_brackets = true
-	-- Check whether we need to add <...> around the argument. If the
-	-- argument has no < in it, we definitely do. Otherwise, we need to
-	-- parse the balanced [...] and <...> and add <...> only if there isn't
-	-- a top-level <...>. We check for [...] because there might be angle
-	-- brackets inside of them (HTML tags in qualifiers or <<name:...>> and
-	-- such in references).
-	if arg1:find("<") then
-		local segments = iut.parse_multi_delimiter_balanced_segment_run(arg1, {{"<", ">"}, {"[", "]"}})
-		for i = 2, #segments, 2 do
-			if segments[i]:find("^<.*>$") then
-				need_surrounding_angle_brackets = false
-				break
-			end
-		end
-	end
-	if need_surrounding_angle_brackets then
-		arg1 = "<" .. arg1 .. ">"
-	end
+	local arg1 = M.com.add_angle_brackets(args[1])
 
-	local pagename = args.pagename or mw.title.getCurrentTitle().text
+	local pagename = args.pagename or M.headword_data.pagename
 
 	local function do_parse_indicator_spec(angle_bracket_spec, lemma)
 		return parse_indicator_spec(angle_bracket_spec, lemma, pagename)
@@ -2154,7 +2173,7 @@ function export.do_generate_forms(parent_args, pos, from_headword, is_proper, de
 		allow_default_indicator = true,
 		allow_blank_lemma = true,
 	}
-	local alternant_multiword_spec = iut.parse_inflected_text(arg1, parse_props)
+	local alternant_multiword_spec = M.iut.parse_inflected_text(arg1, parse_props)
 	alternant_multiword_spec.args = args
 	alternant_multiword_spec.props = {}
 	alternant_multiword_spec.props.is_proper = is_proper
@@ -2175,7 +2194,7 @@ function export.do_generate_forms(parent_args, pos, from_headword, is_proper, de
 			or noun_slot_list_with_linked,
 		inflect_word_spec = decline_noun_or_adjective,
 	}
-	iut.inflect_multiword_or_alternant_multiword_spec(alternant_multiword_spec, inflect_props)
+	M.iut.inflect_multiword_or_alternant_multiword_spec(alternant_multiword_spec, inflect_props)
 	compute_articles(alternant_multiword_spec)
 	compute_headword_genders(alternant_multiword_spec)
 	if not pos then
@@ -2198,6 +2217,9 @@ function export.do_generate_forms(parent_args, pos, from_headword, is_proper, de
 			"literal default", "n", "neuter equivalent")
 		process_dim_m_f_n(alternant_multiword_spec, args.sg, nil, nil, "sg", "singular")
 	end
+	if args.json then
+		return M.JSON.toJSON(alternant_multiword_spec)
+	end
 	return alternant_multiword_spec
 end
 
@@ -2207,45 +2229,13 @@ end
 function export.show(frame)
 	local parent_args = frame:getParent().args
 	local alternant_multiword_spec = export.do_generate_forms(parent_args)
+	if type(alternant_multiword_spec) == "string" then -- json=1 specified
+		return alternant_multiword_spec
+	end
 	show_forms(alternant_multiword_spec)
-	-- FIXME!
-	alternant_multiword_spec.forms.decl_type = "foo"
-	return make_table(alternant_multiword_spec) .. require("Module:utilities").format_categories(
-		alternant_multiword_spec.categories, lang, nil, nil, force_cat)
+	return make_table(alternant_multiword_spec) .. M.utilities.format_categories(
+		alternant_multiword_spec.categories, M.lang, nil, nil, force_cat)
 end
 
-
--- Concatenate all forms of all slots into a single string of the form "SLOT=FORM,FORM,...|SLOT=FORM,FORM,...|...".
--- Embedded pipe symbols (as might occur in embedded links) are converted to <!>. If INCLUDE_PROPS is given, also
--- include additional properties (currently, g= for headword genders). This is for use by bots.
-local function concat_forms(alternant_multiword_spec, include_props)
-	local ins_text = {}
-	for _, slotaccel in ipairs(
-		alternant_multiword_spec.props.surname and surname_slot_list_with_linked or
-		alternant_multiword_spec.props.langname and langname_slot_list_with_linked or
-		alternant_multiword_spec.props.overall_adj and adjectival_slot_list_with_linked or
-		noun_slot_list_with_linked
-	) do
-		local slot, accel = unpack(slotaccel)
-		local formtext = iut.concat_forms_in_slot(alternant_multiword_spec.forms[slot])
-		if formtext then
-			table.insert(ins_text, slot .. "=" .. formtext)
-		end
-	end
-	if include_props then
-		table.insert(ins_text, "g=" .. table.concat(alternant_multiword_spec.genders, ","))
-	end
-	return table.concat(ins_text, "|")
-end
-
-
--- Template-callable function to parse and decline a noun given user-specified arguments and return
--- the forms as a string of the same form as documented in concat_forms() above.
-function export.generate_forms(frame)
-	local include_props = frame.args["include_props"]
-	local parent_args = frame:getParent().args
-	local alternant_multiword_spec = export.do_generate_forms(parent_args)
-	return concat_forms(alternant_multiword_spec, include_props)
-end
 
 return export
