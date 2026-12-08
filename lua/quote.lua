@@ -18,6 +18,7 @@ FIXME:
 ]=]
 -- Named constants for all modules used, to make it easier to swap out sandbox versions.
 local check_isxn_module = "Module:check isxn"
+local css_module = "Module:css"
 local debug_track_module = "Module:debug/track"
 local en_utilities_module = "Module:en-utilities"
 local italics_module = "Module:italics"
@@ -56,8 +57,9 @@ local unpack = unpack or table.unpack -- Lua 5.2 compatibility
 
 -- Use HTML entities here to avoid parsing issues (esp. with brackets)
 local SEMICOLON_SPACE = "&#59; "
-local SPACE_LBRAC = " &#91;"
+local LBRAC = "&#91;"
 local RBRAC = "&#93;"
+local SPACE_LBRAC = " " .. LBRAC
 
 local TEMP_LT = u(0xFFF1)
 local TEMP_GT = u(0xFFF2)
@@ -524,8 +526,8 @@ end
 local html_entity_replacement_to_char = {
 	[TEMP_LT] = "&lt;",
 	[TEMP_GT] = "&gt;",
-	[TEMP_LBRAC] = "&#91;",
-	[TEMP_RBRAC] = "&#93;",
+	[TEMP_LBRAC] = LBRAC,
+	[TEMP_RBRAC] = RBRAC,
 	[TEMP_SEMICOLON] = ";",
 }
 
@@ -1219,11 +1221,16 @@ local function format_date_args(data)
 	local start_yearobj = parse_annotated_text(start_year, pname("start_year"))
 	local start_monthobj = parse_annotated_text(start_month, pname("start_month"))
 
+	local end_prefix = ""
 	if start_yearobj then
 		local abbr_prefix
 		abbr_prefix, start_yearobj.text = process_ante_circa_post(start_yearobj.text)
 		start_yearobj.link = select(2, process_ante_circa_post(start_yearobj.link))
 		insert(output, abbr_prefix)
+		if yearobj then
+			end_prefix, yearobj.text = process_ante_circa_post(yearobj.text)
+			yearobj.link = select(2, process_ante_circa_post(yearobj.link))
+		end
 	elseif yearobj then
 		local abbr_prefix
 		abbr_prefix, yearobj.text = process_ante_circa_post(yearobj.text)
@@ -1270,6 +1277,7 @@ local function format_date_args(data)
 			else
 	            insert(output, "–")
 	        end
+	        insert(output, end_prefix)
 	        insert(output, format_date_or_year_month(date, yearobj, monthobj, day_explicitly_given, "date"))
 		elseif cur_month and cur_month ~= beg_month then
 			local month_ins = monthobj and format_annotated_text(monthobj) or cur_month
@@ -1687,8 +1695,8 @@ function export.source(args, alias_map, format_as_cite, other_controls)
 					:gsub("&#32;", " ")
 					:gsub("&nbsp;", " ")
 					:gsub("&#160;", " ")
-					:gsub("&#91;", "[")
-					:gsub("&#93;", "]")
+					:gsub(LBRAC, "[")
+					:gsub(RBRAC, "]")
 				cleaned_suffix = mw.text.trim(cleaned_suffix)
 				if not anonymous_suffix then
 					anonymous_suffix = " " .. cleaned_suffix:match("^, (.*)$")
@@ -1748,6 +1756,8 @@ function export.source(args, alias_map, format_as_cite, other_controls)
 	-- `textual_suffix` (if given). Also checks for and handles the following (assuming param == "chapter"):
 	-- * chapterurl=: URL of the chapter.
 	-- * trans-chapter=: Chapter translation (can be given using an inline modifier <t:...>).
+	-- * chapter_prefix=: Override the word "chapter" or similar that appears before numbers. If followed by an underscore (_),
+	--   strip the underscore and prepend directly to the number; otherwise prepend with a space.
 	-- * chapter_number=: Chapter number, when chapter= is also given (otherwise put the chapter number in chapter=).
 	-- * chapter_plain=: Plain version of the chapter number; the "chapter " prefix isn't added.
 	-- * chapter_series=: Series that the chapter is within (used e.g. for journal articles part of a series).
@@ -1757,6 +1767,15 @@ function export.source(args, alias_map, format_as_cite, other_controls)
 	local function format_chapterlike(param, numeric_prefix, textual_prefix, textual_suffix)
 		local chap, chap_fullname = a_with_name(param)
 		local chap_num, chap_num_fullname = a_with_name(param .. "_number")
+		numeric_prefix = a(param .. "_prefix") or numeric_prefix
+		if numeric_prefix then
+			if numeric_prefix:find("_$") then
+				numeric_prefix = numeric_prefix:gsub("_$", "")
+			else
+				numeric_prefix = numeric_prefix .. " "
+			end
+		end
+
 		local chap_plain, chap_plain_fullname = parse_and_format_annotated_text_with_name(param .. "_plain")
 		if chap_num and chap_plain then
 			error(("Specify only one of |%s= or %s="):format(chap_num_fullname, chap_plain_fullname))
@@ -1847,7 +1866,7 @@ function export.source(args, alias_map, format_as_cite, other_controls)
 	-- line and then other=. It is currently called twice: Once to handle the main portion of the citation, and once to
 	-- handle a "newversion" citation. `ind` is either "" for the main portion or a number (currently only 2) for a
 	-- "newversion" citation. In a few places we conditionalize on `ind` to take actions depending on its value.
-	local function postauthor(ind, num_authors, format_as_cite)
+	local function postauthor(ind, num_authors)
 		get_full_paramname = make_get_full_paramname(ind)
 
 		if author_outputted then
@@ -1894,16 +1913,27 @@ function export.source(args, alias_map, format_as_cite, other_controls)
 			end
 		end
 
+		local formatted_subentry = format_chapterlike("subentry", nil, "“", "”")
 		local formatted_entry = format_chapterlike("entry", nil, "“", "”")
-		local formatted_chapter = format_chapterlike("chapter", "chapter ", "“", "”")
+		local formatted_chapter = format_chapterlike("chapter", "chapter", "“", "”")
 
 		local function add_entry()
+			if formatted_subentry and not (formatted_entry or formatted_chapter) then
+				formatted_entry = formatted_subentry
+				formatted_subentry = nil
+			end
+			if formatted_subentry then
+				add(formatted_subentry)
+				add(" under ")
+				formatted_subentry = nil
+			end
 			if formatted_entry then
 				add_with_sep(formatted_entry)
 				if not a("notitle") then
 					add("in ")
 					author_outputted = false
 				else
+					-- FIXME: Why do we set author_outputted = true here? [[User:JeffDoozan]]?
 					author_outputted = true
 				end
 				formatted_entry = nil
@@ -1923,7 +1953,7 @@ function export.source(args, alias_map, format_as_cite, other_controls)
 			end
 		end
 
-		local function add_actor_role(format_as_cite)
+		local function add_actor_role()
 			local role = parse_and_format_multivalued_annotated_text("role", "and")
 			local actor_val, actor_fullname = a_with_name("actor")
 			local actor_objs = parse_multivalued_annotated_text(actor_val, actor_fullname)
@@ -1978,7 +2008,7 @@ function export.source(args, alias_map, format_as_cite, other_controls)
 			add_authorlike("lyricist", nil, " (lyrics)", nil, " lyricist")
 			add_authorlike("lyrics-translator", nil, " (translation)", nil, " lyrics translator")
 			add_authorlike("composer", nil, " (music)", nil, " composer")
-			add_actor_role("format_as_cite")
+			add_actor_role()
 
 			-- if the output length has changed, a credit name has been printed
 			-- and we can print the date
@@ -2091,11 +2121,13 @@ function export.source(args, alias_map, format_as_cite, other_controls)
 		-- from e.g. page_plain= if given; otherwise if e.g. pages= is given, or if page= is given and looks like a
 		-- combination of numbers (i.e. it has a hyphen or dash in it, a comma, or the word " and "), it is prefixed
 		-- by `singular_desc` + "s" (e.g. "pages "), otherwise it is prefixed by just `singular_desc` (e.g. "page ").
+		-- `singular_desc` defaults to `paramname` and can be overridden with PARAMNAME_prefix, e.g. |page_prefix=.
 		-- (As a special case, if either e.g. page=unnumbered or pages=unnumbered is given, the numeric spec is
 		-- "unnumbered page".) The resulting spec is returned directly unless e.g. pageurl= is given, in which case
 		-- it is linked to the specified URL. Note that any of the specs can be foreign text, e.g. foreign numbers
 		-- (including with optional inline modifiers), and such text is handled appropriately.
 		local function format_numeric_param(paramname, singular_desc)
+			singular_desc = a(paramname .. "_prefix") or singular_desc or paramname
 			local sgval = a_with_name(paramname)
 			local sgobj = parse_annotated_text(sgval, paramname)
 			local plparamname = paramname .. "s"
@@ -2175,18 +2207,18 @@ function export.source(args, alias_map, format_as_cite, other_controls)
 			end
 		end
 
-		local volume = format_numeric_param("volume", a("volume_prefix") or "volume")
+		local volume = format_numeric_param("volume")
 		if volume then
 			add_with_sep(volume)
 		end
 
-		local issue = format_numeric_param("issue", a("issue_prefix") or "number")
+		local issue = format_numeric_param("issue", "number")
 		if issue then
 			add_with_sep(issue)
 		end
 
 		-- number= is an alias for issue= (except in {{quote-av}}, where it is the episode number)
-		local number = format_numeric_param("number", a("number_prefix") or "number")
+		local number = format_numeric_param("number")
 		if number then
 			add_with_sep(number)
 		end
@@ -2409,7 +2441,7 @@ function export.source(args, alias_map, format_as_cite, other_controls)
 			end
 		end
 
-		local formatted_section = format_chapterlike("section", "section ")
+		local formatted_section = format_chapterlike("section", "section")
 		if formatted_section then
 			add(", ")
 			add(formatted_section)
@@ -2440,16 +2472,16 @@ function export.source(args, alias_map, format_as_cite, other_controls)
 		end
 
 		-- Wrapper around format_numeric_param that inserts the formatted text with optional preceding text.
-		local function handle_numeric_param(paramname, singular_desc, pretext)
+		local function format_numeric_param_with_preceding_text(paramname, singular_desc, pretext)
 			local numspec = format_numeric_param(paramname, singular_desc)
 			if numspec then
-				add((pretext or "") .. numspec)
+				add((pretext or ", ") .. numspec)
 			end
 		end
 
-		handle_numeric_param("page", a("page_prefix") or "page", ", ")
-		handle_numeric_param("column", a("column_prefix") or "column", ", ")
-		handle_numeric_param("line", a("line_prefix") or "line", ", ")
+		format_numeric_param_with_preceding_text("page")
+		format_numeric_param_with_preceding_text("column")
+		format_numeric_param_with_preceding_text("line")
 
 		local source = parse_and_format_multivalued_annotated_text("source", "and")
 		if source then
@@ -2500,7 +2532,7 @@ function export.source(args, alias_map, format_as_cite, other_controls)
 		end
 	end
 
-	local function add_authors(args, last_first)
+	local function add_authors(last_first)
 		-- Find maximum indexed author or last name.
 		local maxind = math.max(args.author.maxindex, args.last.maxindex)
 		-- Include max index of ancillary params so we get an error message about their use without the primary params.
@@ -2578,8 +2610,17 @@ function export.source(args, alias_map, format_as_cite, other_controls)
 	-- Set this now so a() works just below.
 	get_full_paramname = make_get_full_paramname("")
 
-	if args.brackets then
-		add("[")
+	local css_group = format_as_cite and "cite" or "quote"
+	if args.mention or args.variant then
+		local m_css = require("Module:css")
+		local bracket_tag_link = args.mention and "[[WT:Quotations#Mentions|mention]]" or "[[WT:Quotations#Variant forms|variant form]]"
+		local bracket_tag = m_css.wrap_css { text = bracket_tag_link, group = css_group, id = "bractag"}
+		add(bracket_tag)
+		add(" ")
+	end
+	local needs_brackets = args.mention or args.variant or args.brackets
+	if needs_brackets then
+		add(require(css_module).wrap_css { text = LBRAC, group = css_group, id = "brac" })
 	end
 
 	formatted_date, need_date = format_date_args {
@@ -2602,13 +2643,13 @@ function export.source(args, alias_map, format_as_cite, other_controls)
 
 	local num_authors
 	if format_as_cite then
-		num_authors = add_authors(args, "last_first")
+		num_authors = add_authors("last_first")
 		if author_outputted then
 			sep = " "
 		end
 
 		-- Display all the text that comes after the author, for the main portion.
-		postauthor("", num_authors, "format_as_cite")
+		postauthor("", num_authors)
 
 		author_outputted = false
 
@@ -2645,7 +2686,7 @@ function export.source(args, alias_map, format_as_cite, other_controls)
 		end
 
 		-- Display all the text that comes after the author, for the "newversion" section.
-		postauthor(2, num_authors, "format_as_cite")
+		postauthor(2, num_authors)
 	else
 		if formatted_date then
 			need_comma = true
@@ -2663,7 +2704,7 @@ function export.source(args, alias_map, format_as_cite, other_controls)
 
 		date_outputted = true
 
-		num_authors = add_authors(args)
+		num_authors = add_authors()
 
 		-- Display all the text that comes after the author, for the main portion.
 		postauthor("", num_authors)
@@ -3084,6 +3125,8 @@ local function get_args(frame_args, parent_args, require_lang)
 		gloss = alias_of_t,
 		ll = true,
 		lb = {alias_of = "ll", deprecated = true},
+		mention = boolean,
+		variant = boolean,
 		brackets = boolean,
 		-- original quote params
 		origtext = true,
@@ -3161,30 +3204,9 @@ local function get_args(frame_args, parent_args, require_lang)
 		"seriesvolume",
 		"notitle",
 
-		-- entry
-		"entry",
-		"entryurl",
-		"trans-entry",
-
-		-- chapter
-		"chapter",
-		"chapterurl",
-		"chapter_number",
-		"chapter_plain",
-		"chapter_series",
-		"chapter_seriesvolume",
-		"trans-chapter",
+		-- extra chapter params; standard ones handled below
 		"chapter_tlr",
 		"chapter_edtlr",
-
-		-- section
-		"section",
-		"sectionurl",
-		"section_number",
-		"section_plain",
-		"section_series",
-		"section_seriesvolume",
-		"trans-section",
 
 		-- other video-game params
 		"system",
@@ -3283,6 +3305,20 @@ local function get_args(frame_args, parent_args, require_lang)
 		end
 	end
 
+	-- Then the chapter-like params.
+	local chapterlike_param_affixes = {"", "url", {"trans-", ""}, "_prefix", "_number", "_plain", "_series", "_seriesvolume"}
+	for _, chapterlike in ipairs {"chapter", "entry", "subentry", "section"} do
+		for _, affixspec in ipairs(chapterlike_param_affixes) do
+			local pref, suf
+			if type(affixspec) == "table" then
+				pref, suf = unpack(affixspec)
+			else
+				pref, suf = "", affixspec
+			end
+			add_with_2(pref .. chapterlike .. suf, true)
+		end
+	end
+
 	local numeric_param_suffixes = {"", "s", "_plain", "url", "_prefix"}
 	-- Then the numeric params.
 	for _, numeric in ipairs {"volume", "issue", "number", "line", "page", "column"} do
@@ -3362,7 +3398,7 @@ local function get_quote(args, is_cite)
 			normurl = args.normurl,
 			transliteration = tr,
 			transcription = ts,
-			brackets = args.brackets,
+			brackets = args.brackets or args.mention or args.variant,
 			subst = args.subst,
 			lit = args.lit,
 			liturl = args.liturl,
@@ -3407,7 +3443,7 @@ local function get_quote(args, is_cite)
 	return text
 end
 
-local function show_quote(frame, args, alias_map, other_controls, deprecated)
+local function show_quote(args, alias_map, other_controls)
 	local parts = {}
 
 	insert(parts, '<div class="citation-whole"><span class="cited-source">')
@@ -3417,11 +3453,19 @@ local function show_quote(frame, args, alias_map, other_controls, deprecated)
 	insert(parts, get_quote(args))
 
 	insert(parts, "</div>")
-	local retval = concat(parts)
-	return deprecated and frame:expandTemplate({
-			title = "check deprecated lang param usage",
-			args = {retval, lang = frame:getParent().args.lang},
-		}) or retval
+	return concat(parts)
+end
+
+-- If the template call gave the deprecated `lang` (`deprecated` is true), wrap `text` in
+-- {{tl|check deprecated lang param usage}}, which checks the code in `lang`. Otherwise return `text` as it is.
+local function check_deprecated_lang(frame, text, deprecated)
+	if not deprecated then
+		return text
+	end
+	return frame:expandTemplate {
+		title = "check deprecated lang param usage",
+		args = {text, lang = frame:getParent().args.lang},
+	}
 end
 
 --[==[
@@ -3434,7 +3478,7 @@ function export.quote_t(frame)
 		return export.cite_t(frame)
 	end
 
-	return show_quote(frame, args, alias_map, other_controls, deprecated)
+	return check_deprecated_lang(frame, show_quote(args, alias_map, other_controls), deprecated)
 end
 
 local function show_cite(args, alias_map, other_controls)
@@ -3485,10 +3529,108 @@ function export.cite_t(frame)
 
 	local args, alias_map, other_controls, deprecated = get_args(frame.args, parent_args)
 	if args.asquote then
-		return show_quote(frame, args, alias_map, other_controls, deprecated)
+		return check_deprecated_lang(frame, show_quote(args, alias_map, other_controls), deprecated)
 	end
 
 	return show_cite(args, alias_map, other_controls)
+end
+
+-- Return true if `text` ends in sentence-final punctuation. We look at the plain text without references, and skip any
+-- closing brackets and quotation marks at the end, so that e.g. `(see p. 3.)` and `“Done!”` count.
+local function text_ends_in_final_punctuation(text)
+	text = require(utilities_module).get_plaintext(text, {remove_refs = true})
+	text = mw.text.trim(text)
+
+	local unpaired_quotes = [=['"⹂〟]=]
+	local unpaired_quotes_double_width = "＂＇"
+	local left_paired_quotes = "“‘„‚‟‛«‹"
+	local left_paired_quotes_double_width = "「『〝"
+	local left_paired_quotes_presentation_form = "﹁﹃｢"
+	local right_paired_quotes = "”’“‘”’»›"
+	local right_paired_quotes_double_width = "」』〞"
+	local right_paired_quotes_presentation_form = "﹂﹄｣"
+	local additional_quote_like = "״〃❛❜❝❞" -- Hebrew gershayim, ditto mark, heavy single/double left/right quotation mark ornaments
+	local all_quote_marks = unpaired_quotes .. unpaired_quotes_double_width ..
+		left_paired_quotes .. left_paired_quotes_double_width .. left_paired_quotes_presentation_form ..
+		right_paired_quotes .. right_paired_quotes_double_width .. right_paired_quotes_presentation_form ..
+		additional_quote_like
+
+	-- There are other specialized brackets used esp. in mathematical notation, but it's not clear they will be
+	-- surrounding footer text.
+	local right_brackets = ")}%]〉⟩》】〕〗〙〛" -- % sign since it's going inside of a bracket set
+	text = ugsub(text, "%s*[" .. right_brackets .. "]$", "")
+	text = ugsub(text, "%s*[" .. all_quote_marks .. "]$", "")
+	return not not umatch(text, "[.!?;—…？！︖︕।॥။၊་།]$")
+end
+
+-- Return the footer of a quotation, made of the footer the user gave (`footer`, which may be {nil}) and the footer text
+-- that the calling template or module adds. `data` is an object with the following fields, all optional:
+-- * `footer_pre`: Text to put before the user's footer.
+-- * `footer_addl`: Text to put after the user's footer.
+-- * `footer_joiner`: The text that joins the pieces; defaults to a space.
+-- * `footer_dot`: If {true}, add a period to the user's footer unless it ends in sentence-final punctuation.
+-- Return {nil} if there is no footer. The result isn't yet in small type.
+local function assemble_footer(footer, data)
+	local joiner = data.footer_joiner or " "
+	if footer and data.footer_dot and not text_ends_in_final_punctuation(footer) then
+		footer = footer .. "."
+	end
+	if data.footer_pre then
+		footer = data.footer_pre .. (footer and joiner .. footer or "")
+	end
+	if data.footer_addl then
+		footer = (footer and footer .. joiner or "") .. data.footer_addl
+	end
+	return footer
+end
+
+--[==[
+Format a quotation for another module, from the finished arguments of {{tl|quote-book}}. `args` holds the arguments as
+the template would receive them, e.g. `{"he", author = "...", title = "...", text = "..."}`. We copy `args` and don't
+modify them. Unlike `call_template`, we take no frame, read no arguments from a frame or its parent, copy nothing from
+a template call and expand no template. (Dates such as `accessdate` still go through the parser function
+`#formatdate`, as they do in the templates.) Nor do we treat `-` or a leading `!` specially: each value means what it
+means to {{tl|quote-book}} (e.g. `tr=-` turns off transliteration). As in the template, values are trimmed and blank
+values count as missing.
+
+The language code goes in `1`; `lang` isn't accepted. If `ascite` is given, the result is a citation, as from
+{{tl|cite-book}}, unless `asquote` is also given, which wins, as it does in `cite_t`.
+
+`opts` is an optional object with the following fields:
+* `type`: The `type` that the {{tl|quote-*}} template gives in its own arguments, e.g. `journal` for
+  {{tl|quote-journal}}. Defaults to `book`, as for {{tl|quote-book}}.
+* `footer_pre`: Text to put before the footer in `args.footer`.
+* `footer_addl`: Text to put after the footer in `args.footer`.
+* `footer_joiner`: The text that joins the footer pieces; defaults to a space.
+* `footer_dot`: If {true}, add a period to the footer in `args.footer` unless it ends in sentence-final punctuation.
+  Defaults to {true} if `footer_pre` or `footer_addl` is given.
+As in `call_template`, the footer is shown in small type.
+]==]
+function export.format_quote(args, opts)
+	opts = opts or {}
+	if ine(args.lang) then
+		error("Can't specify 'lang' in the arguments to format_quote(); give the language code in '1'")
+	end
+	local copy = shallow_copy(args)
+
+	local footer_dot = opts.footer_dot
+	if footer_dot == nil then
+		footer_dot = opts.footer_pre or opts.footer_addl
+	end
+	local footer = assemble_footer(ine(copy.footer), {
+		footer_pre = opts.footer_pre,
+		footer_addl = opts.footer_addl,
+		footer_joiner = opts.footer_joiner,
+		footer_dot = footer_dot,
+	})
+	-- The markup of {{tl|small}}, which `call_template` expands; we write it out so as to expand no template.
+	copy.footer = footer and '<span style="font-size:85%;">' .. footer .. "</span>" or nil
+
+	local quote_args, alias_map, other_controls = get_args({type = opts.type or "book"}, copy, "require_lang")
+	if quote_args.ascite and not quote_args.asquote then
+		return show_cite(quote_args, alias_map, other_controls)
+	end
+	return show_quote(quote_args, alias_map, other_controls)
 end
 
 --[==[
@@ -3548,9 +3690,6 @@ export.param_groups = {
 	{main = "text", main_aliases = {"passage"},
 		control_default = true,
 		associated_params = {{"norm", "normalization"}, {"normurl", "normalizationurl"}, {"ll", "lb"}}},
-	{main = "page",
-		control_default = false,
-		associated_params = {"pages", "page_plain"}},
 	{main = "t", main_aliases = {"translation", "gloss"},
 		-- Don't default copyt to true if t= or translation= given in direct args to avoid alias errors.
 		control_default = function(data)
@@ -3575,12 +3714,29 @@ export.param_groups = {
 		associated_params = {"subst"}},
 	{main = "ts", main_aliases = {"transcription"},
 		control_default = false},
+	-- numeric-type parameters
+	{main = "page",
+		control_default = false,
+		associated_params = {"pages", "page_plain"}},
+	{main = "volume", main_aliases = {"vol"},
+		control_default = false,
+		associated_params = {{"volumes", "vols"}, {"volume_plain", "vol_plain"}}},
+	{main = "line",
+		control_default = false,
+		associated_params = {"lines", "line_plain"}},
+	{main = "column",
+		control_default = false,
+		associated_params = {"columns", "column_plain"}},
+	-- chapter-like parameters
 	{main = "chapter",
 		control_default = false,
 		associated_params = {"chapter_number", "chapter_plain", "trans-chapter"}},
-	{main = "volume", main_aliases = {"vol"},
+	{main = "entry",
 		control_default = false,
-		associated_params = {{"volume_number", "vol_number"}, {"volume_plain", "vol_plain"}}},
+		associated_params = {"entry_number", "entry_plain", "trans-entry"}},
+	{main = "section",
+		control_default = false,
+		associated_params = {"section_number", "section_plain", "trans-section"}},
 }
 
 function export.make_param_group_table(frame)
@@ -3767,7 +3923,8 @@ group {{para|sc}} is copied.
 If you call `##call_template` from Lua code, you should still pass in the invocation frame as the first argument;
 use `mw.getCurrentFrame()` if necessary to fetch it. In addition, you can override the direct arguments (which default
 to `frame.args`) using the second argument, and override the template (parent) arguments (which default to
-`frame:getParent().args`) using the third argument.
+`frame:getParent().args`) using the third argument. A module that has the finished arguments of {{tl|quote-book}} and
+copies nothing from a call can use `format_quote` instead.
 ]==]
 function export.call_template(frame, direct_args, parent_args)
 	local parent = frame:getParent()
@@ -3835,15 +3992,15 @@ function export.call_template(frame, direct_args, parent_args)
 		["footer"] = true, -- always copied, but gets special formatting
 	}
 
-	local textparam = iargs.textparam or {}
+	local textalias = iargs.textalias or {}
 	local text = ine(parent_args.text) or ine(parent_args.passage)
-	if textparam[1] ~= "-" then
-		text = text or fetch_param(parent_args, textparam, "with_ine")
+	if textalias[1] ~= "-" then
+		text = text or fetch_param(parent_args, textalias, "with_ine")
 	end
 
 	-- Parameters that can be used during template declaration or included in template calls.
 	-- If the template is called with param=- it will set any declared value to nil.
-	local params_to_copy = {"brackets", "usenodot", "nodot", "ascite", "asquote",
+	local params_to_copy = {"brackets", "mention", "variant", "usenodot", "nodot", "ascite", "asquote",
 		{"norm", "normalization"}, {"normurl", "normalizationurl"}, {"ll", "lb"},
 	}
 	local param_manual_aliases = {}
@@ -3957,24 +4114,7 @@ function export.call_template(frame, direct_args, parent_args)
 	local allowparams, allow_all = iargs.allowparams, false
 	local list
 	local allow_patterns = {}
-	if allowparams ~= nil then
-		for _, allow in ipairs(allowparams) do
-			local param = allow:match("^(.*):list$")
-			if param then
-				if list == nil then
-					list = {list = true}
-				end
-				params[scribunto_parameter_key(param)] = list
-			elseif allow == "*" then
-				track("no parameter checking")
-				allow_all = true
-			elseif allow:find("%*") then
-				insert(allow_patterns, param_pattern_to_lua_pattern(allow))
-			else
-				params[scribunto_parameter_key(allow)] = true
-			end
-		end
-	else
+	local function auto_add_allowed_params()
 		local template_name = parent:getTitle()
 		local template_title = new_title(template_name)
 		local content = template_title:getContent()
@@ -3994,6 +4134,29 @@ function export.call_template(frame, direct_args, parent_args)
 				seen[raw] = true
 			end
 		end
+	end
+	if allowparams ~= nil then
+		for _, allow in ipairs(allowparams) do
+			local param = allow:match("^(.*):list$")
+			if param then
+				if list == nil then
+					list = {list = true}
+				end
+				params[scribunto_parameter_key(param)] = list
+			elseif allow == "*" then
+				track("no parameter checking")
+				allow_all = true
+			elseif allow == "+" then
+				-- add all params in use
+				auto_add_allowed_params()
+			elseif allow:find("%*") then
+				insert(allow_patterns, param_pattern_to_lua_pattern(allow))
+			else
+				params[scribunto_parameter_key(allow)] = true
+			end
+		end
+	else
+		auto_add_allowed_params()
 	end
 
 	for _, param in ipairs(params_to_copy) do
@@ -4096,32 +4259,6 @@ function export.call_template(frame, direct_args, parent_args)
 
 	----------------------------- Handle footer and related params ---------------------------
 
-	local function text_ends_in_final_punctuation(text)
-		text = require(utilities_module).get_plaintext(text, {remove_refs = true})
-		text = mw.text.trim(text)
-
-		local unpaired_quotes = [=['"⹂〟]=]
-		local unpaired_quotes_double_width = "＂＇"
-		local left_paired_quotes = "“‘„‚‟‛«‹"
-		local left_paired_quotes_double_width = "「『〝"
-		local left_paired_quotes_presentation_form = "﹁﹃｢"
-		local right_paired_quotes = "”’“‘”’»›"
-		local right_paired_quotes_double_width = "」』〞"
-		local right_paired_quotes_presentation_form = "﹂﹄｣"
-		local additional_quote_like = "״〃❛❜❝❞" -- Hebrew gershayim, ditto mark, heavy single/double left/right quotation mark ornaments
-		local all_quote_marks = unpaired_quotes .. unpaired_quotes_double_width ..
-			left_paired_quotes .. left_paired_quotes_double_width .. left_paired_quotes_presentation_form ..
-			right_paired_quotes .. right_paired_quotes_double_width .. right_paired_quotes_presentation_form ..
-			additional_quote_like
-
-		-- There are other specialized brackets used esp. in mathematical notation, but it's not clear they will be
-		-- surrounding footer text.
-		local right_brackets = ")}%]〉⟩》】〕〗〙〛" -- % sign since it's going inside of a bracket set
-		text = ugsub(text, "%s*[" .. right_brackets .. "]$", "")
-		text = ugsub(text, "%s*[" .. all_quote_marks .. "]$", "")
-		return not not umatch(text, "[.!?;—…？！︖︕।॥။၊་།]$")
-	end
-
 	local footer_dot = iargs.footer_dot
 	if footer_dot == nil then
 		-- FIXME: Do we want to always do footer_dot?
@@ -4132,15 +4269,12 @@ function export.call_template(frame, direct_args, parent_args)
 	if footer == "-" then
 		footer = nil
 	else
-		if footer and footer_dot and not text_ends_in_final_punctuation(footer) then
-			footer = footer .. "."
-		end
-		if iargs.footer_pre then
-			footer = iargs.footer_pre .. (footer and footer_joiner .. footer or "")
-		end
-		if iargs.footer_addl then
-			footer = (footer and footer .. footer_joiner or "") .. iargs.footer_addl
-		end
+		footer = assemble_footer(footer, {
+			footer_pre = iargs.footer_pre,
+			footer_addl = iargs.footer_addl,
+			footer_joiner = footer_joiner,
+			footer_dot = footer_dot,
+		})
 		if iargs.footer_archive_request then
 			local url_given = ine(parent_args.url) or ine(parent_args.titleurl)
 			if not url_given and iargs.footer_archive_request_urlalias then
