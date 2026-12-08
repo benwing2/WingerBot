@@ -513,7 +513,7 @@ function export.format_uxquote(data)
 	local uxquote_obj = process_uxquote_text {
 		lang = lang,
 		termlang = termlang,
-		text = data.text or data.usex, -- FIXME: obsolete/orphan `.usex`
+		text = data.text,
 		sc = data.sc,
 		tr = data.transliteration,
 		ts = data.transcription,
