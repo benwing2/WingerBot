@@ -1,11 +1,24 @@
 local export = {}
 
+--[==[ intro:
+This module generates usage examples (''usexes''), quotations for senses and collocations. Collectively, all three are
+referred to by the term ''uxquote'', which is the name of this module. The module is used by
+{{tl|ux}}~{{tl|uxi}}~{{tl|uxa}}, {{tl|co}}~{{tl|coi}}~{{tl|coa}} and {{tl|quote}}~{{tl|quotei}} via
+[[Module:uxquote/templates]]. It is also called directly by [[Module:quote]], which displays both a citation
+(bibliographic line) and a quotation, and powers {{tl|quote-book}}, {{tl|quote-journal}}, {{tl|cite-book}},
+{{tl|cite-journal}} and related quotation and citation templates, as well as thousands of {{tl|RQ:...}} and {{tl|R:...}}
+templates, which invoke [[Module:quote#call_template]] using {{tl|#invoke:quote|call_template}}. (Note that
+[[Module:quote]] calls into this module to display the quote itself, but handles the bibliographic line on its own,
+meaning that citation and quotation templates that don't have a {{para|text}} or {{para|passage}} parameter won't invoke
+this module.) [[Module:quote]] is also called by [[Module:RQ]] (which powers {{tl|RQ}}) to display the actual citation
+and quote, and in turn calls this module to display the quote.
+]==]
 local debug_track_module = "Module:debug/track"
 local links_module = "Module:links"
 local scripts_module = "Module:scripts"
 local script_utilities_module = "Module:script utilities"
 local string_utilities_module = "Module:string utilities"
-local usex_data_module = "Module:usex/data"
+local uxquote_data_module = "Module:uxquote/data"
 
 local m_str_utils = require(string_utilities_module)
 
@@ -52,7 +65,7 @@ local css_classes = {
 -- helper functions
 
 local function track(page, code)
-	local tracking_page = "usex/" .. page
+	local tracking_page = "uxquote/" .. page
 	local debug_track = require(debug_track_module)
 	debug_track(tracking_page)
 	if code then
@@ -108,33 +121,24 @@ local function get_character_width(text)
 end
 
 --[==[
-Apply the substitutions in `subst` (from the {{para|subst}} parameter or similar) to the example or quotation in
-`usex` after removing links, returning the resulting text. `track`, if supplied, is a function of one argument that is
-used to insert tracking categories: one for any call to this function, another if a single / is used in the `subst`
-argument.
+Apply the substitutions in `subst` (from the {{para|subst}} parameter or similar) to the usex or quotation in
+`uxquote` after removing links, returning the resulting text.
 ]==]
-function export.apply_subst(usex, subst, track)
-	local subbed_usex = require(links_module).remove_links(usex)
-	local function do_track(page)
-		if track then
-			track(page)
-		end
-		return true
-	end
-
+function export.apply_subst(uxquote, subst)
+	local subbed_uxquote = require(links_module).remove_links(uxquote)
 	if subst then
-		-- [[Special:WhatLinksHere/Wiktionary:Tracking/usex/subst]]
-		do_track("subst")
+		-- [[Special:WhatLinksHere/Wiktionary:Tracking/uxquote/subst]]
+		track("subst")
 
 		subst = rsplit(subst, ",")
 		for _, subpair in ipairs(subst) do
-			-- [[Special:WhatLinksHere/Wiktionary:Tracking/usex/subst-single-slash]]
-			local subsplit = rsplit(subpair, rfind(subpair, "//") and "//" or do_track("subst-single-slash") and "/")
-			subbed_usex = rsub(subbed_usex, subsplit[1], subsplit[2])
+			-- [[Special:WhatLinksHere/Wiktionary:Tracking/uxquote/subst-single-slash]]
+			local subsplit = rsplit(subpair, rfind(subpair, "//") and "//" or track("subst-single-slash") and "/")
+			subbed_uxquote = rsub(subbed_uxquote, subsplit[1], subsplit[2])
 		end
 	end
 
-	return subbed_usex
+	return subbed_uxquote
 end
 
 --[=[
@@ -159,14 +163,14 @@ local function format_url(url, param)
 end
 
 --[=[
-Process parameters for usex text (either the primary text or the original text) and associated annotations. On input,
+Process parameters for uxquote text (either the primary text or the original text) and associated annotations. On input,
 the following fields are recognized in `data` (all are optional except as marked):
 
 * `lang`: Language object of text; may be an etymology language (REQUIRED).
 * `termlang`: The language object of the term being illustrated, which may be different from the language of the main
-			  quotation text and should always be based off of the main text, not the original text. Used for
-			  categories. May be an etymology language (REQUIRED).
-* `usex`: Text of usex/quotation.
+	quotation text and should always be based off of the main text, not the original text. Used for
+	categories. May be an etymology language (REQUIRED).
+* `text`: Text of uxquote.
 * `sc`: Script object of text.
 * `tr`: Manual transliteration.
 * `ts`: Transcription.
@@ -176,28 +180,29 @@ the following fields are recognized in `data` (all are optional except as marked
 * `normurlparam`: Name of the parameter with which `normurl` was specified.
 * `subst`: String of substitutions for transliteration purposes.
 * `quote`: If non-nil, this is a quotation (using {{tl|quote}} or {{tl|quote-*}}) instead of a usage example (using
-  {{tl|usex}}). If it has the specific value "quote-meta", this is a quotation with citation (invoked from
-  {{tl|quote-*}}). This controls the CSS class used to display the quotation, as well as the face used to tag the usex
-  (which in turn results in the usex being upright text if a quotation, and italic text if a usage example).
+  {{tl|ux}}). If it has the specific value "quote-meta", this is a quotation with citation (invoked from {{tl|quote-*}}
+  or {{tl|RQ}}). This controls the CSS class used to display the uxquote, as well as the face used to tag the uxquote
+  (which in turn results in the uxquote being upright text if a quotation, and italic text if a usage example).
 * `title`: Title object of the current page (REQUIRED).
 * `q`: List of left qualifiers.
 * `qq`: List of right qualifiers.
-* `ref`: String to display directly after any right qualifier, with no space. (FIXME: Should be converted into
-         an actual ref.)
+* `ref`: String to display directly after any right qualifier, with no space. (FIXME: Should be converted into an actual
+	ref.)
 * `nocat`: Overall `data.nocat` value.
 * `categories`: List to insert categories into (REQUIRED).
 * `example_type`: Either "quotation" (if `quote` specified) or "usage example" (otherwise) (REQUIRED).
 
 On output, return an object with four fields:
-* `usex`: Formatted usex, including qualifiers attached to both sides and `ref` attached to the right. Always specified.
+* `formatted`: Formatted uxquote, including qualifiers attached to both sides and `ref` attached to the right. Always
+	specified.
 * `tr`: Formatted transliteration; may be nil.
 * `ts`: Formatted transcription; may be nil.
-* `norm`: Formatted normalized version of usex; may be nil.
+* `norm`: Formatted normalized version of uxquote; may be nil.
 ]=]
-local function process_usex_text(data)
+local function process_uxquote_text(data)
 	local lang = data.lang
 	local termlang = data.termlang
-	local usex = data.usex
+	local text = data.text
 	local sc = data.sc
 	local sc_explicit = sc
 	local tr = data.tr
@@ -225,7 +230,7 @@ local function process_usex_text(data)
 	end
 
 	if not sc then
-		sc = lang:findBestScript(usex)
+		sc = lang:findBestScript(text)
 	end
 	if not normsc and norm then
 		normsc = lang:findBestScript(norm)
@@ -239,28 +244,28 @@ local function process_usex_text(data)
 	else
 		-- Try to auto-transliterate.
 		if tr then
-			-- [[Special:WhatLinksHere/Wiktionary:Tracking/usex/manual-tr]]
-			-- [[Special:WhatLinksHere/Wiktionary:Tracking/usex/manual-tr/LANGCODE]]
+			-- [[Special:WhatLinksHere/Wiktionary:Tracking/uxquote/manual-tr]]
+			-- [[Special:WhatLinksHere/Wiktionary:Tracking/uxquote/manual-tr/LANGCODE]]
 			track("manual-tr", langcode)
 		else
 			-- First, try transliterating the normalization, if supplied.
 			if norm and normsc then
 				local normsc_code = normsc:getCode()
 				if normsc_code ~= "None" and not normsc_code:find("Lat") then -- Latn, Latf, Latg, pjt-Latn
-					local subbed_norm = export.apply_subst(norm, subst, track)
+					local subbed_norm = export.apply_subst(norm, subst)
 					tr = lang:transliterate(subbed_norm, normsc)
 				end
 			end
 			-- If no normalization, or the normalization is in a Latin script, or the transliteration of the
-			-- normalization failed, fall back to transliterating the usex.
-			if not tr and usex then
-				local subbed_usex = export.apply_subst(usex, subst, track)
-				tr = lang:transliterate(subbed_usex, sc)
+			-- normalization failed, fall back to transliterating the uxquote.
+			if not tr and text then
+				local subbed_uxquote = export.apply_subst(text, subst)
+				tr = lang:transliterate(subbed_uxquote, sc)
 			end
 
-			-- If the language doesn't have capitalization and is specified in [[Module:usex/data]], then capitalize any sentences.
-			-- Exclamation marks and question marks need to be unescaped then re-escaped.
-			if tr and mw.loadData(usex_data_module).capitalize_sentences[langcode] then
+			-- If the language doesn't have capitalization and is specified in [[Module:uxquote/data]], then capitalize
+			-- any sentences. Exclamation marks and question marks need to be unescaped then re-escaped.
+			if tr and mw.loadData(uxquote_data_module).capitalize_sentences[langcode] then
 				tr = tr:gsub("&#x21;", "!")
 					:gsub("&#x3F;", "?")
 				tr = rsub(tr, "%f[^%z%p%s](.)(.-[%.%?!‽])", function(m1, m2)
@@ -284,15 +289,15 @@ local function process_usex_text(data)
 		track("tr-and-norm")
 	end
 	if tr then
-		tr = require(script_utilities_module).tag_translit(tr, langcode, "usex")
+		tr = require(script_utilities_module).tag_translit(tr, langcode, "uxquote")
 	end
 	if ts then
-		ts = require(script_utilities_module).tag_transcription(ts, langcode, "usex")
+		ts = require(script_utilities_module).tag_transcription(ts, langcode, "uxquote")
 		ts = "/" .. ts .. "/"
 	end
 
-	local function do_language_and_script_tagging(usex, lang, sc, css_class)
-		usex = require(links_module).embedded_language_links{term = usex, lang = lang, sc = sc}
+	local function do_language_and_script_tagging(uxquote, lang, sc, css_class)
+		uxquote = require(links_module).embedded_language_links{term = uxquote, lang = lang, sc = sc}
 
 		local face
 		if quote then
@@ -301,13 +306,13 @@ local function process_usex_text(data)
 			face = "term"
 		end
 
-		usex = require(script_utilities_module).tag_text(usex, lang, sc, face, css_class)
+		uxquote = require(script_utilities_module).tag_text(uxquote, lang, sc, face, css_class)
 
-		return usex
+		return uxquote
 	end
 
-	if usex then
-		usex = do_language_and_script_tagging(usex, lang, sc,
+	if text then
+		text = do_language_and_script_tagging(text, lang, sc,
 			quote == "quote-meta" and css_classes.quotation_with_citation or
 			quote and css_classes.quotation or css_classes.example)
 
@@ -339,9 +344,9 @@ local function process_usex_text(data)
 		end
 
 		-- TODO: Trigger some kind of error here
-		usex = "<small>(please add the primary text of this " .. example_type .. ")</small>"
+		text = "<small>(please add the primary text of this " .. example_type .. ")</small>"
 	end
-	usex = usex .. format_url(url, urlparam)
+	text = text .. format_url(url, urlparam)
 
 	if norm then
 		-- Use brackets in HTML entity format just to make sure we don't interfere with links; add brackets before
@@ -356,7 +361,7 @@ local function process_usex_text(data)
 	if leftq and #leftq > 0 then
 		table.insert(result, span(css_classes.qualifier, require("Module:qualifier").format_qualifier(leftq)) .. " ")
 	end
-	table.insert(result, usex)
+	table.insert(result, text)
 	if rightq and #rightq > 0 then
 		table.insert(result, " " .. span(css_classes.qualifier, require("Module:qualifier").format_qualifier(rightq)))
 	end
@@ -367,7 +372,7 @@ local function process_usex_text(data)
 	end
 
 	return {
-		usex = table.concat(result),
+		formatted = table.concat(result),
 		tr = tr,
 		ts = ts,
 		norm = norm
@@ -385,87 +390,83 @@ end
 
 
 --[==[
-Format a usex or quotation. Implementation of {{tl|ux}}, {{tl|quote}} and {{tl|quote-*}} templates (e.g.
-{{tl|quote-book}}, {{tl|quote-journal}}, {{tl|quote-web}}, etc.). FIXME: Should also be used by {{tl|Q}} and
-[[Module:Quotations]].
+Format a uxquote (usex, quotation or collocation). Implementation of {{tl|ux}}~{{tl|uxi}}~{{tl|uxa}};
+{{tl|quote}}~{{tl|quotei}}; {{tl|co}}~{{tl|coi}}~{{tl|coa}}; the quotation portion of {{tl|quote-*}} templates (e.g.
+{{tl|quote-book}}, {{tl|quote-journal}}, {{tl|quote-web}}, etc.); and the quotation portion of {{tl|RQ}}.
 
 Takes a single object `data`, containining the following fields:
 
-* `usex`: The text of the usex or quotation to format. Semi-mandatory (a maintenance line is displayed if missing).
+* `text`: The text of the uxquote to format. Semi-mandatory (a maintenance line is displayed if missing).
 * `lang`: The language object of the text. Mandatory. May be an etymology language.
 * `termlang`: The language object of the term, which may be different from the language of the text. Defaults to `lang`.
-              Used for categories. May be an etymology language.
+	Used for categories. May be an etymology language.
 * `sc`: The script object of the text. Autodetected if not given.
-* `url`: An optional URL indicating the source of the usex.
+* `url`: An optional URL indicating the source of the text.
 * `urlparam`: Name of the parameter with which `url` was specified. Defaults to {"url"}.
 * `quote`: If specified, this is a quotation rather than a usex (uses a different CSS class that affects formatting).
-* `inline`: If specified, format the usex or quotation inline (on one line).
-* `translation`: Translation of the usex or quotation, if in a foreign language.
+	If the value is {"quote-meta"}, this is coming from {{tl|quote-*}} or {{tl|RQ}} (which affects the CSS classes).
+* `inline`: If specified, format the uxquote inline (on one line).
+* `translation`: Translation of the uxquote, if in a foreign language.
 * `translationurl`: An optional URL indicating the source of the translation.
 * `translationurlparam`: Name of the parameter with which `translationurl` was specified. Defaults to {"turl"}.
 * `lit`: Literal translation (if the translation in `translation` is idiomatic and differs significantly from the
-		 literal translation).
+	literal translation).
 * `liturl`: An optional URL indicating the source of the literal translation. Defaults to {"liturl"}.
 * `liturlparam`: Name of the parameter with which `liturl` was specified.
-* `normalization`: Normalized version of the usex or quotation (esp. for older languages where nonstandard spellings
-				   were common).
+* `normalization`: Normalized version of the uxquote (esp. for older languages where nonstandard spellings were common).
 * `normsc`: Script object of the normalized text. If unspecified, use the script object given in `sc` if any, otherwise
-            do script detection on the normalized text. If "auto", do script detection on the normalized text even if
-			a script was specified in `sc`.
+	do script detection on the normalized text. If "auto", do script detection on the normalized text even if
+	a script was specified in `sc`.
 * `normurl`: An optional URL indicating the source of the normalized text.
 * `normurlparam`: Name of the parameter with which `normurl` was specified. Defaults to {"normurl"}.
-* `transliteration`: Transliteration of the usex. If unspecified, transliterate the normalization if specified and not
-                     in a Latin script and transliterable, otherwise fall back to transliterating the usex text.
-* `transcription`: Transcription of the usex, for languages where the transliteration differs significantly from the
-                   pronunciation.
-* `subst`: String indicating substitutions to perform on the usex/quotation and normalization prior to transliterating
-           them. Multiple substs are comma-separated and individual substs are of the form FROM//TO where FROM is a
-		   Lua pattern and TO is a Lua replacement spec. (FROM/TO is also recognized if no // is present in the
-		   substitution.)
-* `q`: If specified, a list of left qualifiers to display before the usex/quotation text.
-* `qq`: If specified, a list of right qualifiers to display after the usex/quotation text.
-* `qualifiers`: If specified, a list of right qualifiers to display after the usex/quotation text, for compatibility
-                purposes.
+* `transliteration`: Transliteration of the uxquote. If unspecified, transliterate the normalization if specified and
+	not in a Latin script and transliterable, otherwise fall back to transliterating the uxquote text.
+* `transcription`: Transcription of the uxquote, for languages where the transliteration differs significantly from the
+	pronunciation.
+* `subst`: String indicating substitutions to perform on the uxquote and normalization prior to transliterating them.
+	Multiple substs are comma-separated and individual substs are of the form ` ``from``//``to`` ` where ``from`` is a
+	Lua pattern and ``to`` is a Lua replacement spec. (``` ``from``/``to`` ``` is also recognized if no `//` is present in
+	the substitution.)
+* `q`: If specified, a list of left qualifiers to display before the uxquote text.
+* `qq`: If specified, a list of right qualifiers to display after the uxquote text.
+* `qualifiers`: If specified, a list of right qualifiers to display after the uxquote text, for compatibility purposes.
 * `ref`: Reference text to display directly after the right qualifiers. (FIXME: Instead, this should be actual
-         references.)
-* `audio`: Name of the audio file containing the usex in spoken form.
-* `orig`: Original text, if the primary text of the usex or quotation is a translation.
+	references.)
+* `audio`: Name of the audio file containing the uxquote in spoken form.
+* `orig`: Original text, if the primary text of the uxquote is a translation.
 * `origlang`: The language object of the original text. Mandatory if original text given. May be an etymology language.
 * `origsc`: The script object of the original text. Autodetected if not given.
 * `origurl`: An optional URL indicating the source of the original text.
 * `origurlparam`: Name of the parameter with which `origurl` was specified. Defaults to {"origurl"}.
 * `orignorm`: Normalized version of the original text (esp. for older languages where nonstandard spellings were
-              common).
+	common).
 * `orignormsc`: Script object of the normalized original text. If unspecified, use the script object given in `origsc`
-                if any, otherwise do script detection on the normalized original text. If "auto", do script detection
-                on the normalized text even if a script was specified in `origsc`.
+	if any, otherwise do script detection on the normalized original text. If {"auto"}, do script detection on the
+	normalized text even if a script was specified in `origsc`.
 * `orignormurl`: An optional URL indicating the source of the normalized original text.
 * `orignormurlparam`: Name of the parameter with which `orignormurl` was specified. Defaults to {"orignormurl"}.
 * `origtr`: Transliteration of the original text. If unspecified, transliterate the normalized original text if
-            specified and not in a Latin script and transliterable, otherwise fall back to transliterating the original
-            text.
+	specified and not in a Latin script and transliterable, otherwise fall back to transliterating the original text.
 * `origts`: Transcription of the original text, for languages where the transliteration differs significantly from the
-            pronunciation.
+	pronunciation.
 * `origsubst`: String indicating substitutions to perform on the original text and normalization thereof prior to
-               transliterating them. Multiple substs are comma-separated and individual substs are of the form FROM//TO
-               where FROM is a Lua pattern and TO is a Lua replacement spec. (FROM/TO is also recognized if no // is
-               present in the substitution.)
+	transliterating them. Multiple substs are comma-separated and individual substs are of the same form as the `subst`
+	field above.
 * `origq`: If specified, a list of left qualifiers to display before the original text.
 * `origqq`: If specified, a list of right qualifiers to display after the original text.
 * `origref`: Reference text to display directly after the right qualifiers of the original text. (FIXME: Instead, this
-             should be actual references.)
+	should be actual references.)
 * `source`: Source of the quotation, displayed in parens after the quotation text.
 * `footer`: Footer displaying miscellaneous information, shown after the quotation. (Typically this should be in a
-            small font.)
+	small font.)
 * `nocat`: Suppress categorization.
 * `noreq`: Suppress request for translation when no translation provided.
 * `sortkey`: Sort key for categories.
-* `brackets`: If specified, show a bracket at the end (used with brackets= in {{tl|quote-*}} templates, which show the
-              bracket at the beginning, to indicate a mention rather than a use).
+* `brackets`: If specified, show a bracket at the end (used with {{para|brackets}} in {{tl|quote-*}} templates, which
+	show the bracket at the beginning, to indicate a mention rather than a use).
 * `class`: Additional CSS class surrounding the entire formatted text.
 ]==]
-
-function export.format_usex(data)
+function export.format_uxquote(data)
 	local lang = data.lang
 	local termlang = data.termlang or lang
 	local translation, translationurl, translationurlparam =
@@ -474,7 +475,6 @@ function export.format_usex(data)
 	local lit, liturl, liturlparam = data.lit, data.liturl, data.liturlparam
 	local audio = data.audio
 	local source = data.source
-	local brackets = data.brackets
 	local footer = data.footer
 	local sortkey = data.sortkey
 	local noreq = data.noreq
@@ -510,10 +510,10 @@ function export.format_usex(data)
 	local example_type = quote and "quotation" or "usage example" -- used in error messages and categories
 	local categories = {}
 
-	local usex_obj = process_usex_text {
+	local uxquote_obj = process_uxquote_text {
 		lang = lang,
 		termlang = termlang,
-		usex = data.usex,
+		text = data.text or data.usex, -- FIXME: obsolete/orphan `.usex`
 		sc = data.sc,
 		tr = data.transliteration,
 		ts = data.transcription,
@@ -534,12 +534,12 @@ function export.format_usex(data)
 		example_type = example_type,
 	}
 
-	local orig_obj = data.orig and process_usex_text {
+	local orig_obj = data.orig and process_uxquote_text {
 		lang = data.origlang,
 		-- Any categories derived from the original text should use the language of the main text or the term inside it,
 		-- not the language of the original text.
 		termlang = termlang,
-		usex = data.orig,
+		text = data.orig,
 		sc = data.origsc,
 		tr = data.origtr,
 		ts = data.origts,
@@ -583,13 +583,13 @@ function export.format_usex(data)
 		end
 	end
 
-	local function generate_inline_usex()
+	local function generate_inline_uxquote()
 		local result = {}
 		local function ins(text)
 			table.insert(result, text)
 		end
 
-		ins(usex_obj.usex)
+		ins(uxquote_obj.formatted)
 
 		ins(format_audio(audio))
 
@@ -608,11 +608,11 @@ function export.format_usex(data)
 			end
 		end
 
-		insert_annotations(usex_obj)
+		insert_annotations(uxquote_obj)
 
 		if orig_obj then
 			ins(" (")
-			ins("[" .. original_text .. orig_obj.usex .. "]")
+			ins("[" .. original_text .. orig_obj.formatted .. "]")
 			insert_annotations(orig_obj)
 			ins(")")
 		end
@@ -640,19 +640,19 @@ function export.format_usex(data)
 		return table.concat(result)
 	end
 
-	local function generate_multiline_usex()
+	local function generate_multiline_uxquote()
 		local result = {}
 		local function ins(text)
 			table.insert(result, text)
 		end
 
-		ins(usex_obj.usex)
+		ins(uxquote_obj.formatted)
 
 		ins(format_audio(audio))
 
-		local any_usex_annotations = usex_obj.tr or usex_obj.ts or usex_obj.norm or translation or lit
+		local any_uxquote_annotations = uxquote_obj.tr or uxquote_obj.ts or uxquote_obj.norm or translation or lit
 		local any_orig_annotations = orig_obj and (orig_obj.tr or orig_obj.ts or orig_obj.norm)
-		if any_usex_annotations or orig_obj or source or footer then
+		if any_uxquote_annotations or orig_obj or source or footer then
 			ins("<dl>")
 
 			local function insert_dd(text)
@@ -666,12 +666,12 @@ function export.format_usex(data)
 				end
 			end
 
-			insert_dd(usex_obj.norm)
-			insert_dd(usex_obj.tr)
-			insert_dd(usex_obj.ts)
+			insert_dd(uxquote_obj.norm)
+			insert_dd(uxquote_obj.tr)
+			insert_dd(uxquote_obj.ts)
 
 			if orig_obj then
-				insert_dd("[" .. original_text .. orig_obj.usex .. "]")
+				insert_dd("[" .. original_text .. orig_obj.formatted .. "]")
 				if any_orig_annotations then
 					ins("<dd><dl>")
 					insert_dd(orig_obj.norm)
@@ -687,12 +687,12 @@ function export.format_usex(data)
 			insert_dd(lit)
 
 			if source or footer then
-				if any_usex_annotations then
+				if any_uxquote_annotations then
 					ins("<dd><dl>")
 				end
 				insert_dd(source)
 				insert_dd(footer)
-				if any_usex_annotations then
+				if any_uxquote_annotations then
 					ins("</dl></dd>")
 				end
 			end
@@ -713,18 +713,18 @@ function export.format_usex(data)
 	local is_inline
 	local result
 	if data.inline == "auto" then
-		result = generate_inline_usex()
+		result = generate_inline_uxquote()
 		if get_character_width(convert_to_raw_text(result)) > MAX_INLINE_WIDTH then
-			result = generate_multiline_usex()
+			result = generate_multiline_uxquote()
 			is_inline = false
 		else
 			is_inline = true
 		end
 	elseif data.inline then
-		result = generate_inline_usex()
+		result = generate_inline_uxquote()
 		is_inline = true
 	else
-		result = generate_multiline_usex()
+		result = generate_multiline_uxquote()
 		is_inline = false
 	end
 
