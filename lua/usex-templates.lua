@@ -1,17 +1,17 @@
 local export = {}
 
-local usex_module = "Module:usex"
+local uxquote_module = "Module:uxquote"
 local yesno_module = "Module:yesno"
 
 local insert = table.insert
 local rfind = mw.ustring.find
 
 local function track(page)
-	require("Module:debug/track")("usex/templates/" .. page)
+	require("Module:debug/track")("uxquote/templates/" .. page)
 	return true
 end
 
-function export.usex_t(frame)
+function export.uxquote_t(frame)
 	local boolean = {type = "boolean"}
 	local list = {list = true}
 	local language = {type = "language"}
@@ -32,7 +32,7 @@ function export.usex_t(frame)
 
 	-- Template (parent) arguments.
 	local args = require("Module:parameters").process(parent_args, {
-		-- Usex/quotation text parameters
+		-- Uxquote text parameters
 		[1] = {required = true, type = "language"},
 		[2] = true,
 		["termlang"] = language,
@@ -52,10 +52,10 @@ function export.usex_t(frame)
 		["qq"] = list,
 		["ref"] = true,
 
-		-- Usex/quotation audio parameters,
+		-- Uxquote audio parameters
 		["audio"] = true,
 
-		-- Translation of usex text
+		-- Translation of uxquote text
 		[3] = true,
 		["t"] = {alias_of = 3},
 		["turl"] = true,
@@ -63,7 +63,7 @@ function export.usex_t(frame)
 		["lit"] = true,
 		["liturl"] = true,
 
-		-- Original text, if the usex/quotation is a translation
+		-- Original text, if the uxquote is a translation
 		["orig"] = true,
 		["origlang"] = language,
 		["origtr"] = true,
@@ -78,7 +78,7 @@ function export.usex_t(frame)
 		["origqq"] = list,
 		["origref"] = true,
 
-		-- Citation-related parameters; for anything more complex, usex {{quote-*}}
+		-- Citation-related parameters; for anything more complex, use {{quote-*}}
 		["source"] = true,
 		["footer"] = true,
 
@@ -144,7 +144,7 @@ function export.usex_t(frame)
 		termlang = termlang,
 		sc = sc,
 		normsc = normsc,
-		usex = args[2],
+		text = args[2],
 		url = args.url,
 		translation = args[3],
 		translationurl = args.turl,
@@ -168,7 +168,7 @@ function export.usex_t(frame)
 		sortkey = args.sort,
 		class = iargs.class,
 
-		-- Original text, if the usex/quotation is a translation
+		-- Original text, if the uxquote is a translation
 		orig = args.orig,
 		origlang = origlang,
 		origtr = args.origtr,
@@ -184,7 +184,7 @@ function export.usex_t(frame)
 		origref = args.origref,
 	}
 
-	return require(usex_module).format_usex(data)
+	return require(uxquote_module).format_uxquote(data)
 end
 
 local ignore_prefixes = {"User:", "Talk:",
