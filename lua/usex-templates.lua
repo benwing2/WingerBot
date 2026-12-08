@@ -1,11 +1,9 @@
 local export = {}
 
-local m_languages = require("Module:languages")
-local table_module = "Module:table"
 local usex_module = "Module:usex"
 local yesno_module = "Module:yesno"
 
-local rsplit = mw.text.split
+local insert = table.insert
 local rfind = mw.ustring.find
 
 local function track(page)
@@ -14,17 +12,18 @@ local function track(page)
 end
 
 function export.usex_t(frame)
-	-- Invocation arguments (passed in the template #invoke call).
-	local iparams = {
-		["quote"] = {},
-		["compat"] = {type = "boolean"},
-		["inline"] = {},
-		["nocat"] = {type = "boolean"},
-		["class"] = {},
-	}
+	local boolean = {type = "boolean"}
+	local list = {list = true}
+	local language = {type = "language"}
+	local script = {type = "script"}
 
-	local iargs = require("Module:parameters").process(frame.args, iparams)
-	local compat = iargs.compat
+	-- Invocation arguments (passed in the template #invoke call).
+	local iargs = require("Module:parameters").process(frame.args, {
+		["quote"] = true,
+		["inline"] = true,
+		["nocat"] = boolean,
+		["class"] = true,
+	})
 
 	local parent_args = frame:getParent().args
 	if parent_args.qualifier then
@@ -32,72 +31,69 @@ function export.usex_t(frame)
 	end
 
 	-- Template (parent) arguments.
-	local params = {
+	local args = require("Module:parameters").process(parent_args, {
 		-- Usex/quotation text parameters
-		[1] = {required = true},
-		[2] = {},
-		["termlang"] = {},
-		["tr"] = {},
-		["transliteration"] = {alias_of = "tr"},
-		["ts"] = {},
-		["transcription"] = {alias_of = "ts"},
-		["sc"] = {},
-		["norm"] = {},
-		["normalization"] = {alias_of = "norm"},
-		["normsc"] = {},
-		["subst"] = {},
-		["q"] = {list = true},
-		["qualifier"] = {alias_of = "q"},
-		["qq"] = {list = true},
-		["ref"] = {},
+		[1] = {required = true, type = "language"},
+		[2] = true,
+		["termlang"] = language,
+		["tr"] = true,
+		["transliteration"] = {alias_of = "tr", deprecated = true},
+		["ts"] = true,
+		["transcription"] = {alias_of = "ts", deprecated = true},
+		["sc"] = script,
+		["url"] = true,
+		["norm"] = true,
+		["normalization"] = {alias_of = "norm", deprecated = true},
+		["normsc"] = script,
+		["normurl"] = true,
+		["subst"] = true,
+		["q"] = list,
+		["qualifier"] = {alias_of = "q", list = false, deprecated = true},
+		["qq"] = list,
+		["ref"] = true,
+
+		-- Usex/quotation audio parameters,
+		["audio"] = true,
 
 		-- Translation of usex text
-		[3] = {},
+		[3] = true,
 		["t"] = {alias_of = 3},
-		["translation"] = {alias_of = 3},
-		["lit"] = {},
+		["turl"] = true,
+		["translation"] = {alias_of = 3, deprecated = true},
+		["lit"] = true,
+		["liturl"] = true,
 
 		-- Original text, if the usex/quotation is a translation
-		["orig"] = {},
-		["origlang"] = {},
-		["origtr"] = {},
-		["origts"] = {},
-		["origsc"] = {},
-		["orignorm"] = {},
-		["orignormsc"] = {},
-		["origsubst"] = {},
-		["origq"] = {list = true},
-		["origqq"] = {list = true},
-		["origref"] = {},
+		["orig"] = true,
+		["origlang"] = language,
+		["origtr"] = true,
+		["origts"] = true,
+		["origsc"] = script,
+		["origurl"] = true,
+		["orignorm"] = true,
+		["orignormsc"] = script,
+		["orignormurl"] = true,
+		["origsubst"] = true,
+		["origq"] = list,
+		["origqq"] = list,
+		["origref"] = true,
 
 		-- Citation-related parameters; for anything more complex, usex {{quote-*}}
-		["source"] = {},
-		["footer"] = {},
+		["source"] = true,
+		["footer"] = true,
 
 		-- Formatting parameters
-		["inline"] = {},
-		["brackets"] = {type = "boolean"},
+		["inline"] = true,
+		["brackets"] = boolean,
 
 		-- Categorization parameters
-		["nocat"] = {type = "boolean"},
-		["sort"] = {},
-	}
+		["nocat"] = boolean,
+		["sort"] = true,
+	})
 
-	if compat then
-		params["lang"] = {required = true}
-		params["t"].alias_of = 2
-		params["translation"].alias_of = 2
-		table.remove(params, 1)
-	end
-
-	local args = require("Module:parameters").process(parent_args, params)
-
-	local langparam = compat and "lang" or 1
-	local lang = m_languages.getByCode(args[langparam] or "und", langparam, "allow etym")
+	local lang = args[1]
 	local sc = args.sc
-	sc = sc and require("Module:scripts").getByCode(sc, "sc") or nil
 	local normsc = args.normsc
-	normsc = normsc == "auto" and normsc or normsc and require("Module:scripts").getByCode(normsc, "normsc") or nil
 	if normsc and not args.norm then
 		error("Cannot specify normsc= without norm=")
 	end
@@ -109,21 +105,17 @@ function export.usex_t(frame)
 		track("q")
 	end
 
-	local termlang
-	if args.termlang then
-		termlang = m_languages.getByCode(args.termlang, "termlang", "allow etym")
-		table.insert(args.qq, 1, "in " .. lang:getCanonicalName())
+	local termlang = args.termlang
+	if termlang then
+		insert(args.qq, 1, "in " .. lang:getCanonicalName())
 	end
 
 	local origlang, origsc, orignormsc
 	if args.orig then
-		origlang = m_languages.getByCode(args.origlang, "origlang", "allow etym")
-		table.insert(args.origqq, 1, "in " .. origlang:getCanonicalName())
+		origlang = args.origlang
+		insert(args.origqq, 1, "in " .. origlang:getCanonicalName())
 		origsc = args.origsc
-		origsc = origsc and require("Module:scripts").getByCode(origsc, "origsc") or nil
 		orignormsc = args.orignormsc
-		orignormsc = orignormsc == "auto" and orignormsc or
-			orignormsc and require("Module:scripts").getByCode(orignormsc, "normsc") or nil
 		if orignormsc and not args.orignorm then
 			error("Cannot specify orignormsc= without orignorm=")
 		end
@@ -149,10 +141,14 @@ function export.usex_t(frame)
 
 	local data = {
 		lang = lang,
+		termlang = termlang,
 		sc = sc,
 		normsc = normsc,
-		usex = args[compat and 1 or 2],
-		translation = args[compat and 2 or 3],
+		usex = args[2],
+		url = args.url,
+		translation = args[3],
+		translationurl = args.turl,
+		translationurlparam = "turl",
 		transliteration = args.tr,
 		transcription = args.ts,
 		normalization = args.norm,
@@ -160,9 +156,11 @@ function export.usex_t(frame)
 		ref = args.ref,
 		quote = iargs.quote,
 		lit = args.lit,
+		liturl = args.liturl,
 		subst = args.subst,
 		-- FIXME, change to left and right qualifiers
 		qq = #args.qq > 0 and args.qq or args.q,
+		audio = args.audio,
 		source = args.source,
 		footer = args.footer,
 		nocat = args.nocat or iargs.nocat,
@@ -176,8 +174,10 @@ function export.usex_t(frame)
 		origtr = args.origtr,
 		origts = args.origts,
 		origsc = origsc,
+		origurl = args.origurl,
 		orignorm = args.orignorm,
 		orignormsc = orignormsc,
+		orignormurl = args.orignormurl,
 		origsubst = args.origsubst,
 		origq = args.origq,
 		origqq = args.origqq,
