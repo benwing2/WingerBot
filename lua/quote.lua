@@ -39,9 +39,9 @@ local string_replacement_escape_module = "Module:string/replacementEscape"
 local string_utilities_module = "Module:string utilities"
 local table_module = "Module:table"
 local template_parser_module = "Module:template parser"
-local usex_module = "Module:usex"
-local usex_templates_module = "Module:usex/templates"
 local utilities_module = "Module:utilities"
+local uxquote_module = "Module:uxquote"
+local uxquote_templates_module = "Module:uxquote/templates"
 local yesno_module = "Module:yesno"
 
 local concat = table.concat
@@ -68,7 +68,7 @@ local TEMP_RBRAC = u(0xFFF4)
 local TEMP_SEMICOLON = u(0xFFF5)
 
 local function apply_subst(...)
-	apply_subst = require(usex_module).apply_subst
+	apply_subst = require(uxquote_module).apply_subst
 	return apply_subst(...)
 end
 
@@ -122,9 +122,9 @@ local function format_qualifier(...)
 	return format_qualifier(...)
 end
 
-local function format_usex(...)
-	format_usex = require(usex_module).format_usex
-	return format_usex(...)
+local function format_uxquote(...)
+	format_uxquote = require(uxquote_module).format_uxquote
+	return format_uxquote(...)
 end
 
 local function get_lang(...)
@@ -158,7 +158,7 @@ local function issn(...)
 end
 
 local function page_should_be_ignored(...)
-	page_should_be_ignored = require(usex_templates_module).page_should_be_ignored
+	page_should_be_ignored = require(uxquote_templates_module).page_should_be_ignored
 	return page_should_be_ignored(...)
 end
 
@@ -802,10 +802,10 @@ local function format_annotated_text(textobj, tag_text_func, tag_gloss_func)
 			if tr then
 				-- Should we link to the transliteration of languages with lang:link_tr()? Probably not because `text` is not
 				-- likely to be a term that has an entry.
-				tr = tag_translit(tr, lang, "usex")
+				tr = tag_translit(tr, lang, "uxquote")
 			end
 			if ts then
-				ts = tag_transcription(ts, lang, "usex")
+				ts = tag_transcription(ts, lang, "uxquote")
 			end
 		end
 	end
@@ -2760,7 +2760,7 @@ function export.source(args, alias_map, format_as_cite, other_controls)
 	--
 	-- 1. [[Category:LANG terms with quotations]], based on the first language code in termlang= or 1=. Added to
 	--    mainspace, Reconstruction: and Appendix: pages as well as Citations: pages if the corresponding mainspace
-	--    page exists. Not added if nocat= is given. Note that [[Module:usex]] adds the same category using the same
+	--    page exists. Not added if nocat= is given. Note that [[Module:uxquote]] adds the same category using the same
 	--    logic, but we do it here too because we may not have a quotation to format. (We add in those circumstances
 	--    because typically when there's no quotation to format, it's because it's formatted manually underneath the
 	--    citation, or using {{ja-x}}, {{th-x}} or similar.)
@@ -3385,10 +3385,10 @@ local function get_quote(args, is_cite)
 		local lang = get_first_lang(args[1] or args.lang)
 		local termlang = args.termlang and get_first_lang(args.termlang) or lang
 
-		local usex_data = {
+		local uxquote_data = {
 			lang = lang,
 			termlang = termlang,
-			usex = text,
+			text = text,
 			-- We don't supply url here as we handle url= separately.
 			sc = sc,
 			translation = gloss,
@@ -3421,11 +3421,11 @@ local function get_quote(args, is_cite)
 		}
 
 		if args.inline then
-			-- don't let usex format the footer, otherwise it gets inlined with the rest of the quoted text
-			usex_data.footer = nil
-			usex_data.inline = 1
+			-- don't let format_uxquote() format the footer, otherwise it gets inlined with the rest of the quoted text
+			uxquote_data.footer = nil
+			uxquote_data.inline = 1
 
-			text = format_usex(usex_data)
+			text = format_uxquote(uxquote_data)
 			if text then
 				text = " “" .. text .. "”"
 			else
@@ -3435,7 +3435,7 @@ local function get_quote(args, is_cite)
 				text = text .. "<dl><dd>" .. args.footer .. "</dd></dl>"
 			end
 		else
-			text = "<dl><dd>" .. format_usex(usex_data) .. "</dd></dl>"
+			text = "<dl><dd>" .. format_uxquote(uxquote_data) .. "</dd></dl>"
 		end
 	elseif args.footer then
 		text = "<dl><dd>" .. args.footer .. "</dd></dl>"
