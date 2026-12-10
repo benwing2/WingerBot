@@ -50,7 +50,8 @@ function export.uxquote_t(frame)
 		["q"] = list,
 		["qualifier"] = {alias_of = "q", list = false, deprecated = true},
 		["qq"] = list,
-		["ref"] = true,
+		["oldref"] = true,
+		["ref"] = {alias_of = "oldref", deprecated = true}, -- FIXME, switch to normal ref= handling
 
 		-- Uxquote audio parameters
 		["audio"] = true,
@@ -76,7 +77,8 @@ function export.uxquote_t(frame)
 		["origsubst"] = true,
 		["origq"] = list,
 		["origqq"] = list,
-		["origref"] = true,
+		["origoldref"] = true,
+		["origref"] = {alias_of = "origoldref", deprecated = true},
 
 		-- Citation-related parameters; for anything more complex, use {{quote-*}}
 		["source"] = true,
@@ -153,7 +155,7 @@ function export.uxquote_t(frame)
 		transcription = args.ts,
 		normalization = args.norm,
 		inline = inline,
-		ref = args.ref,
+		oldref = args.oldref,
 		quote = iargs.quote,
 		lit = args.lit,
 		liturl = args.liturl,
@@ -181,7 +183,7 @@ function export.uxquote_t(frame)
 		origsubst = args.origsubst,
 		origq = args.origq,
 		origqq = args.origqq,
-		origref = args.origref,
+		origoldref = args.origoldref,
 	}
 
 	return require(uxquote_module).format_uxquote(data)

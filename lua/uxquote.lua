@@ -186,14 +186,14 @@ the following fields are recognized in `data` (all are optional except as marked
 * `title`: Title object of the current page (REQUIRED).
 * `q`: List of left qualifiers.
 * `qq`: List of right qualifiers.
-* `ref`: String to display directly after any right qualifier, with no space. (FIXME: Should be converted into an actual
+* `oldref`: String to display directly after any right qualifier, with no space. (FIXME: Should be converted into an actual
 	ref.)
 * `nocat`: Overall `data.nocat` value.
 * `categories`: List to insert categories into (REQUIRED).
 * `example_type`: Either "quotation" (if `quote` specified) or "usage example" (otherwise) (REQUIRED).
 
 On output, return an object with four fields:
-* `formatted`: Formatted uxquote, including qualifiers attached to both sides and `ref` attached to the right. Always
+* `formatted`: Formatted uxquote, including qualifiers attached to both sides and `oldref` attached to the right. Always
 	specified.
 * `tr`: Formatted transliteration; may be nil.
 * `ts`: Formatted transcription; may be nil.
@@ -217,7 +217,7 @@ local function process_uxquote_text(data)
 	local quote = data.quote
 	local leftq = data.q
 	local rightq = data.qq
-	local ref = data.ref
+	local oldref = data.oldref
 	local nocat = data.nocat
 	local categories = data.categories
 	local example_type = data.example_type
@@ -296,8 +296,8 @@ local function process_uxquote_text(data)
 		ts = "/" .. ts .. "/"
 	end
 
-	local function do_language_and_script_tagging(uxquote, lang, sc, css_class)
-		uxquote = require(links_module).embedded_language_links{term = uxquote, lang = lang, sc = sc}
+	local function do_language_and_script_tagging(uxquote, uxquote_sc, css_class)
+		uxquote = require(links_module).embedded_language_links{term = uxquote, lang = lang, sc = uxquote_sc}
 
 		local face
 		if quote then
@@ -306,13 +306,13 @@ local function process_uxquote_text(data)
 			face = "term"
 		end
 
-		uxquote = require(script_utilities_module).tag_text(uxquote, lang, sc, face, css_class)
+		uxquote = require(script_utilities_module).tag_text(uxquote, lang, uxquote_sc, face, css_class)
 
 		return uxquote
 	end
 
 	if text then
-		text = do_language_and_script_tagging(text, lang, sc,
+		text = do_language_and_script_tagging(text, sc,
 			quote == "quote-meta" and css_classes.quotation_with_citation or
 			quote and css_classes.quotation or css_classes.example)
 
@@ -352,7 +352,7 @@ local function process_uxquote_text(data)
 		-- Use brackets in HTML entity format just to make sure we don't interfere with links; add brackets before
 		-- script tagging so that if the script tagging increases the font size, the brackets get increased too.
 		norm = "&#91;" .. norm .. "&#93;"
-		norm = do_language_and_script_tagging(norm, lang, normsc, css_classes.normalization)
+		norm = do_language_and_script_tagging(norm, normsc, css_classes.normalization)
 		norm = norm .. format_url(normurl, normurlparam)
 	end
 
@@ -366,9 +366,9 @@ local function process_uxquote_text(data)
 		table.insert(result, " " .. span(css_classes.qualifier, require("Module:qualifier").format_qualifier(rightq)))
 	end
 
-	if ref and ref ~= "" then
+	if oldref and oldref ~= "" then
 		track("ref")
-		table.insert(result, ref)
+		table.insert(result, oldref)
 	end
 
 	return {
@@ -430,7 +430,7 @@ Takes a single object `data`, containining the following fields:
 * `q`: If specified, a list of left qualifiers to display before the uxquote text.
 * `qq`: If specified, a list of right qualifiers to display after the uxquote text.
 * `qualifiers`: If specified, a list of right qualifiers to display after the uxquote text, for compatibility purposes.
-* `ref`: Reference text to display directly after the right qualifiers. (FIXME: Instead, this should be actual
+* `oldref`: Reference text to display directly after the right qualifiers. (FIXME: Instead, this should be actual
 	references.)
 * `audio`: Name of the audio file containing the uxquote in spoken form.
 * `orig`: Original text, if the primary text of the uxquote is a translation.
@@ -454,7 +454,7 @@ Takes a single object `data`, containining the following fields:
 	field above.
 * `origq`: If specified, a list of left qualifiers to display before the original text.
 * `origqq`: If specified, a list of right qualifiers to display after the original text.
-* `origref`: Reference text to display directly after the right qualifiers of the original text. (FIXME: Instead, this
+* `origoldref`: Reference text to display directly after the right qualifiers of the original text. (FIXME: Instead, this
 	should be actual references.)
 * `source`: Source of the quotation, displayed in parens after the quotation text.
 * `footer`: Footer displaying miscellaneous information, shown after the quotation. (Typically this should be in a
@@ -528,7 +528,7 @@ function export.format_uxquote(data)
 		title = title,
 		q = data.q,
 		qq = data.qq,
-		ref = data.ref,
+		oldref = data.oldref,
 		nocat = data.nocat,
 		categories = categories,
 		example_type = example_type,
@@ -554,7 +554,7 @@ function export.format_uxquote(data)
 		title = title,
 		q = data.origq,
 		qq = data.origqq,
-		ref = data.origref,
+		oldref = data.origoldref,
 		nocat = data.nocat,
 		categories = categories,
 		example_type = example_type,
