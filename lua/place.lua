@@ -21,7 +21,6 @@ local enlang = require(languages_module).getByCode("en")
 
 local rmatch = m_strutils.match
 local rfind = m_strutils.find
-local ulen = m_strutils.len
 local split = m_strutils.split
 local dump = mw.dumpObject
 local insert = table.insert
@@ -31,7 +30,6 @@ local extend = m_table.extend
 local unpack = unpack or table.unpack -- Lua 5.2 compatibility
 
 local internal_error = m_placetypes.internal_error
-local process_error = m_placetypes.process_error
 local placetype_data = m_placetypes.placetype_data
 
 --[==[ intro:
@@ -921,26 +919,26 @@ export.all_form_of_directives = {
 	["nickname for"] = {text = "+", type_prefix = "NICKNAME_FOR"},
 	["official nickname for"] = {text = "+", type_prefix = "OFFICIAL_NICKNAME_FOR"},
 	["former nickname for"] = {text = "+", type_prefix = "FORMER_NICKNAME_FOR"},
-	["derogatory name for"] = {text = "+", type_prefix = "DEROGATORY_NAME_FOR"},
+	["derogatory name for"] = {text = "[[Appendix:Glossary#derogatory|derogatory]] name for", type_prefix = "DEROGATORY_NAME_FOR"},
 	["synonym of"] = {text = "+"},
 	["syn of"] = {alias_of = "synonym of"},
-	["abbreviation of"] = {text = "+", type_prefix = "ABBREVIATION_OF", cat = "cln:abbreviations",
+	["abbreviation of"] = {text = "[[Appendix:Glossary#abbreviation|abbreviation]] of", type_prefix = "ABBREVIATION_OF", cat = "cln:abbreviations",
 		default_foreign = true},
 	["abbr of"] = {alias_of = "abbreviation of"},
 	["abbrev of"] = {alias_of = "abbreviation of"},
-	["initialism of"] = {text = "+", type_prefix = "ABBREVIATION_OF", cat = "cln:initialisms",
+	["initialism of"] = {text = "[[Appendix:Glossary#initialism|initialism]] of", type_prefix = "ABBREVIATION_OF", cat = "cln:initialisms",
 		default_foreign = true},
 	["init of"] = {alias_of = "initialism of"},
-	["acronym of"] = {text = "+", type_prefix = "ABBREVIATION_OF", cat = "cln:acronyms",
+	["acronym of"] = {text = "[[Appendix:Glossary#acronym|acronym]] of", type_prefix = "ABBREVIATION_OF", cat = "cln:acronyms",
 		default_foreign = true},
-	["syllabic abbreviation of"] = {text = "+", type_prefix = "ABBREVIATION_OF", cat = "cln:syllabic abbreviations",
+	["syllabic abbreviation of"] = {text = "[[Appendix:Glossary#syllabic abbreviation|syllabic abbreviation]] of", type_prefix = "ABBREVIATION_OF", cat = "cln:syllabic abbreviations",
 		default_foreign = true},
 	["sylabbr of"] = {alias_of = "syllabic abbreviation of"},
 	["sylabbrev of"] = {alias_of = "syllabic abbreviation of"},
-	["ellipsis of"] = {text = "+", type_prefix = "ELLIPSIS_OF", cat = "cln:ellipses",
+	["ellipsis of"] = {text = "[[Appendix:Glossary#ellipsis|ellipsis]] of", type_prefix = "ELLIPSIS_OF", cat = "cln:ellipses",
 		default_foreign = true},
 	["ellip of"] = {alias_of = "ellipsis of"},
-	["clipping of"] = {text = "+", type_prefix = "CLIPPING_OF", cat = "cln:clippings",
+	["clipping of"] = {text = "[[Appendix:Glossary#clipping|clipping]] of", type_prefix = "CLIPPING_OF", cat = "cln:clippings",
 		default_foreign = true},
 	["clip of"] = {alias_of = "clipping of"},
 	["alternative form of"] = {text = "+", default_foreign = true},
@@ -948,24 +946,24 @@ export.all_form_of_directives = {
 	["alternative spelling of"] = {text = "+", default_foreign = true},
 	["alt spell"] = {alias_of = "alternative spelling of"},
 	["alt sp"] = {alias_of = "alternative spelling of"},
-	["dated form of"] = {text = "+", type_prefix = "DATED_FORM_OF", cat = "cln:dated forms",
+	["dated form of"] = {text = "[[Appendix:Glossary#dated|dated]] form of", type_prefix = "DATED_FORM_OF", cat = "cln:dated forms",
 		default_foreign = true},
 	["dated form"] = {alias_of = "dated form of"},
-	["dated spelling of"] = {text = "+", type_prefix = "DATED_FORM_OF", cat = "cln:dated forms",
+	["dated spelling of"] = {text = "[[Appendix:Glossary#dated|dated]] spelling of", type_prefix = "DATED_FORM_OF", cat = "cln:dated forms",
 		default_foreign = true},
 	["dated spell"] = {alias_of = "dated spelling of"},
 	["dated sp"] = {alias_of = "dated spelling of"},
-	["archaic form of"] = {text = "+", type_prefix = "ARCHAIC_FORM_OF", cat = "cln:archaic forms",
+	["archaic form of"] = {text = "[[Appendix:Glossary#archaic|archaic]] form of", type_prefix = "ARCHAIC_FORM_OF", cat = "cln:archaic forms",
 		default_foreign = true},
 	["arch form"] = {alias_of = "archaic form of"},
-	["archaic spelling of"] = {text = "+", type_prefix = "ARCHAIC_FORM_OF", cat = "cln:archaic forms",
+	["archaic spelling of"] = {text = "[[Appendix:Glossary#archaic|archaic]] spelling of", type_prefix = "ARCHAIC_FORM_OF", cat = "cln:archaic forms",
 		default_foreign = true},
 	["arch spell"] = {alias_of = "archaic spelling of"},
 	["arch sp"] = {alias_of = "archaic spelling of"},
-	["obsolete form of"] = {text = "+", type_prefix = "OBSOLETE_FORM_OF", cat = "cln:obsolete forms",
+	["obsolete form of"] = {text = "[[Appendix:Glossary#obsolete|obsolete]] form of", type_prefix = "OBSOLETE_FORM_OF", cat = "cln:obsolete forms",
 		default_foreign = true},
 	["obs form"] = {alias_of = "obsolete form of"},
-	["obsolete spelling of"] = {text = "+", type_prefix = "OBSOLETE_FORM_OF", cat = "cln:obsolete forms",
+	["obsolete spelling of"] = {text = "[[Appendix:Glossary#obsolete|obsolete]] spelling of", type_prefix = "OBSOLETE_FORM_OF", cat = "cln:obsolete forms",
 		default_foreign = true},
 	["obs spell"] = {alias_of = "obsolete spelling of"},
 	["obs sp"] = {alias_of = "obsolete spelling of"},
@@ -1255,15 +1253,18 @@ local function parse_term_with_inline_modifiers(term, paramname, default_lang)
 	--	data.parse_lang_prefix = true
 	--	data.special_continuations = m_param_utils.default_special_continuations
 	--	data.default_lang = default_lang
-	--	return m_param_utils.generate_obj_maybe_parsing_lang_prefix(data)
+	--	local obj = m_param_utils.generate_obj_maybe_parsing_lang_prefix(data)
+	--	obj.show_decorations = true
+	--	return obj
 	--end
 	local function generate_obj(raw_term, parse_err)
-		local obj = require(parameter_utilities_module).generate_obj_maybe_parsing_lang_prefix {
+		local obj = require(parse_utilities_module).generate_obj_maybe_parsing_lang_prefix {
 			term = raw_term,
 			parse_err = parse_err,
 			parse_lang_prefix = true,
 		}
 		obj.lang = obj.lang or default_lang
+		obj.show_decorations = true
 		return obj
 	end
 	return require(parse_interface_module).parse_inline_modifiers(term, {
@@ -2048,7 +2049,7 @@ local function format_form_of_directive(overall_place_spec, directive_terms, ucf
 		if not termobj.alt and termobj.term and not termobj.term:find("%[%[") then
 			placename_article = get_placename_article(termobj.term, placetypes)
 		end
-		local linked_term = m_links.full_link(termobj, "term", nil, "show qualifiers")
+		local linked_term = m_links.full_link(termobj, "term")
 		linked_term = "<span class='form-of-definition-link'>" .. linked_term .. "</span>"
 		if termobj.eq then
 			linked_term = linked_term .. " (= " .. m_links.full_link {term = termobj.eq, lang = enlang} .. ")"
@@ -2083,12 +2084,12 @@ local function format_form_of_directive(overall_place_spec, directive_terms, ucf
 			track(tracking_prefix .. "/non-english")
 		end
 	end
-	return require(form_of_module).format_form_of {
+	return (require(form_of_module).format_form_of {
 		text = text,
 		lemmas = m_table.serialCommaJoin(formatted_terms, {conj = directive_terms.conj or spec.conjunction or "and"}),
 		lemma_classes = false,
 		-- text_classes = "place-text",
-	}
+	})
 end
 
 
@@ -2101,7 +2102,7 @@ local function format_extra_info(overall_place_spec, extra_info_terms, sentence_
 	local formatted_terms = {}
 
 	for _, termobj in ipairs(extra_info_terms.terms) do
-		insert(formatted_terms, m_links.full_link(termobj, nil, nil, "show qualifiers"))
+		insert(formatted_terms, m_links.full_link(termobj))
 	end
 
 	local spec = extra_info_terms.spec
@@ -2339,10 +2340,12 @@ local function get_display_form(data)
 			if directive_terms.pretext ~= "" then
 				ucfirst = false
 			end
-			ins(format_form_of_directive(overall_place_spec, directive_terms, ucfirst, from_tcl))
-			ucfirst = false
-			if i == #overall_place_spec.directives and directive_terms.posttext then
-				ins(directive_terms.posttext)
+			if not args.def or args.def == "-" then
+				ins(format_form_of_directive(overall_place_spec, directive_terms, ucfirst, from_tcl))
+				ucfirst = false
+				if i == #overall_place_spec.directives and directive_terms.posttext then
+					ins(directive_terms.posttext)
+				end
 			end
 		end
 	end
