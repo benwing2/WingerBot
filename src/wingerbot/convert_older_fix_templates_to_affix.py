@@ -5,15 +5,19 @@ import re
 from wingerbot import blib
 from wingerbot.blib import getparam, tname, pname
 from wingerbot.lang_utils import arabic_charset, hebrew_charset, tatweel, maqqef, ZWNJ
+from wingerbot.convert_col_top_topN_to_col import make_inline_modifier
 
 prefix_templates = ["pre", "prefix"]
 suffix_templates = ["suf", "suffix"]
 confix_templates = ["con", "confix"]
 circumfix_templates = ["circumfix"]
 compound_templates = ["com", "compound"]
+affix_templates = ["af", "affix"]
+surf_templates = ["surf", "surface analysis", "surface etymology"]
 
 templates_to_convert = (
-    prefix_templates + suffix_templates + confix_templates + compound_templates + circumfix_templates + ["affix"]
+    prefix_templates + suffix_templates + confix_templates + compound_templates + circumfix_templates +
+    affix_templates + surf_templates
 )
 
 
@@ -31,7 +35,7 @@ def process_text_on_page(p):
     for t in parsed.filter_templates():
 
         def getp(param):
-            return getparam(t, param)
+            return getparam(t, param).strip()
 
         origt = str(t)
         tn = tname(t)
@@ -135,7 +139,7 @@ def process_text_on_page(p):
                         frob_inline_modifier("tr", "-")
                         frob_inline_modifier("ts", "-")
                         if changed:
-                            t.add(param, inline_mod.reconstruct_param())
+                            t.add(param, inline_mod.rebuild())
                 except blib.ParseException as e:
                     p.msg("WARNING: Parse exception processing %s=%s: %s: %s" % (param, val, str(e), str(t)))
             else:
@@ -150,22 +154,88 @@ def process_text_on_page(p):
         def make_prefix(paramno):
             make_affix(paramno, is_prefix=True)
 
-        # For the specified numbered parameter, make sure it's interpreted as a non-affix in {{af}}. This means prepending
-        # a circumflex if it looks like an affix. But if it's empty, do this only if circumflex_if_empty is True (not set
-        # in conjunction with {{compound}}), and if it looks like an infix (hyphens on both sides), add circumflex only if
-        # circumflex_if_infix is True (not set in conjunction with {{compound}}, which interprets infixes as such rather
+        # For the specified numbered parameter, make sure it's interpreted as a non-affix in {{af}}. This means appending
+        # <naf> if it looks like an affix. But if it's empty, do this only if circumflex_if_empty is True (not set
+        # in conjunction with {{compound}}), and if it looks like an infix (hyphens on both sides), add <naf> only if
+        # naf_if_infix is True (not set in conjunction with {{compound}}, which interprets infixes as such rather
         # than as non-affixes).
-        def make_non_affix(paramno, circumflex_if_empty=True, circumflex_if_infix=True):
+        def make_non_affix(paramno, circumflex_if_empty=True, naf_if_infix=True):
             val = getp(str(paramno))
             thyph_re = get_template_hyphens(val, str(paramno), nowarn=True)
-            if circumflex_if_empty and not val:
-                val = "^" + val
+            if not val:
+                if circumflex_if_empty:
+                    val = "^"
             elif (re.search(r"^\*?" + thyph_re, val) or re.search(thyph_re + "$", val)) and (
-                circumflex_if_infix or not re.search(r"^\*?" + thyph_re + ".*" + thyph_re + "$", val)
+                naf_if_infix or not re.search(r"^\*?" + thyph_re + ".*" + thyph_re + "$", val)
             ):
-                val = "^" + val
+                val += "<naf>"
             if val:
                 t.add(str(paramno), val)
+
+        def convert_parts_to_inline_modifiers():
+            saw_separate_param = False
+            origt = str(t)
+            result_params = [("1", lang)]
+            result_numbered_params = []
+            ind = 1
+            for param in t.params:
+                pn = pname(param)
+                curind = None
+                if pn == "1":
+                    continue
+                if re.search("^[0-9]+$", pn):
+                    curind = int(pn) - 1
+                else:
+                    m = re.search("^(t|gloss|alt|tr|ts|g|sc|pos|ng|lit|id|q|qq|l|ll|ref|lang|infl|type|nocat)([0-9]+)$", pn)
+                    if m:
+                        curind = int(m.group(2))
+                if curind is not None:
+                    if curind == 0:
+                        p.msg("WARNING: Saw param 0= or property for param 0=; not changing: %s" % str(t))
+                        return
+                    while len(result_numbered_params) < curind:
+                        result_numbered_params.append(None)
+                    if result_numbered_params[curind - 1] is not None:
+                        # Already processed this part
+                        continue
+                    val = getp(str(curind + 1))
+                    if "<" in val:
+                        def normalize_type(mod):
+                            if not re.search("^<[a-zA-Z0-9+_-]+:", mod):
+                                mod = "<type:" + mod[1:]
+                            return mod
+                        inline_mod = blib.parse_inline_modifier(val, normalize_type)
+                    else:
+                        inline_mod = None
+                    for modparam in ["t", "gloss", "alt", "tr", "ts", "g", "sc", "pos", "ng", "lit", "id", "q", "qq",
+                        "l", "ll", "ref", "lang", "infl", "type", "nocat"]:
+                        pv = getp("%s%s" % (modparam, str(curind)))
+                        if pv:
+                            if inline_mod and inline_mod.get_modifier(modparam) is not None:
+                                p.msg("WARNING: Saw both inline modifier <%s:...> and separate param %s%s= for param %s=; not changing: %s" %
+                                    (modparam, modparam, curind, curind + 1))
+                                return
+                            inline_modstr = make_inline_modifier("t" if modparam == "gloss" else modparam, pv, p.msg)
+                            if modparam == "type":
+                                inline_modstr = re.sub("^<type:", "<", inline_modstr)
+                            val += inline_modstr
+                            saw_separate_param = True
+                    result_numbered_params[curind - 1] = val
+                    while ind <= curind:
+                        result_params.append((ind, None))
+                        ind += 1
+                else:
+                    result_params.append((pn, str(param.value).strip()))
+            del t.params[:]
+            for pn, pv in result_params:
+                if type(pn) is int:
+                    t.add(str(pn + 1), result_numbered_params[pn - 1] or "")
+                else:
+                    t.add(pn, pv)
+            if saw_separate_param:
+                notes.append("convert separate params in {{%s|%s}} to inline modifiers" % (tn, lang))
+            elif str(t) != origt:
+                notes.append("strip extraneous spaces from {{%s|%s}}" % (tn, lang))
 
         if tn in user_specified_templates_to_do:
             if langcodes_to_do and lang.strip() not in langcodes_to_do:
@@ -175,7 +245,7 @@ def process_text_on_page(p):
                 continue
             if tn in compound_templates:
                 for i in range(2, 31):
-                    make_non_affix(i, circumflex_if_empty=False, circumflex_if_infix=False)
+                    make_non_affix(i, circumflex_if_empty=False, naf_if_infix=False)
 
             if tn in suffix_templates:
                 make_non_affix(2)
@@ -322,8 +392,10 @@ def process_text_on_page(p):
 
             if tn in templates_to_convert:
                 # Formerly we converted full templates to {{affix}} and abbreviated templates to {{af}}.
-                blib.set_template_name(t, "af")
-                notes.append("convert {{%s|%s}} to {{af|%s}}" % (tn, lang, lang))
+                if tn != "af" and tn not in surf_templates:
+                    blib.set_template_name(t, "af")
+                    notes.append("convert {{%s|%s}} to {{af|%s}}" % (tn, lang, lang))
+                convert_parts_to_inline_modifiers()
 
             if str(t) != origt:
                 p.msg("Replaced %s with %s" % (origt, str(t)))
