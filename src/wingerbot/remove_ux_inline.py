@@ -4,28 +4,8 @@ import re
 
 from wingerbot import blib
 from wingerbot.blib import getparam, rmparam, tname
-from wingerbot.remove_redundant_sc import check_script_agrees
-from dataclasses import dataclass
-from collections import defaultdict
 
-@dataclass
-class Template:
-    term: str
-    alt: str | None
-    numgloss: str | None
-    termlang: str = "1"
-
-lite_templates_with_term = {
-    "l-lite": Template("2", "3", "4"),
-    "l-self-lite": Template("2", "3", "4"),
-    "m-lite": Template("2", "3", "4"),
-    "cog-lite": Template("2", "3", "4"),
-    "ncog-lite": Template("2", "3", "4"),
-    "inh-lite": Template("3", "4", "5", termlang="2"),
-    "der-lite": Template("3", "4", "5", termlang="2"),
-    "bor-lite": Template("3", "4", "5", termlang="2"),
-    "lang-lite": Template("2", None, None),
-}
+uxquote_templates = {"ux", "usex", "uxi", "uxa", "collocation", "co", "coi", "coa", "quote", "quotei", "quotea"}
 
 def process_text_on_page(p):
     notes = []
@@ -39,6 +19,8 @@ def process_text_on_page(p):
         origt = str(t)
         def getp(param):
             return getparam(t, param).strip()
+        if tn not in uxquote_templates:
+            continue
         if not t.has("inline"):
             continue
         inline = getp("inline")
@@ -50,18 +32,18 @@ def process_text_on_page(p):
             if tn in ["ux", "usex", "uxi"]:
                 newtn = "uxi"
             elif tn == "uxa":
-                p.msg("WARNING: Overriding {{uxa}} with |inline=%s" % inline)
-                newtn = "uxi"
+                p.msg("WARNING: Not overriding {{uxa}} with |inline=%s" % inline)
+                newtn = "uxa"
             elif tn in ["collocation", "co", "coi"]:
                 newtn = "coi"
             elif tn == "coa":
-                p.msg("WARNING: Overriding {{coa}} with |inline=%s" % inline)
-                newtn = "coi"
+                p.msg("WARNING: Not overriding {{coa}} with |inline=%s" % inline)
+                newtn = "coa"
             elif tn in ["quote", "quotei"]:
                 newtn = "quotei"
             elif tn == "quotea":
-                p.msg("WARNING: Overriding {{quotea}} with |inline=%s" % inline)
-                newtn = "quotei"
+                p.msg("WARNING: Not overriding {{quotea}} with |inline=%s" % inline)
+                newtn = "quotea"
             else:
                 continue
             blib.set_template_name(t, newtn)
