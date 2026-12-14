@@ -9,19 +9,19 @@ from wingerbot.arabic.arlib import reorder_shadda
 
 def process_text_on_page(p):
     if args.verbose:
-        msg("Processing %s" % p.title)
-    # blib.msg("From: [[%s]], To: [[%s]]" % (args.refrom, args.reto))
+        p.msg("Processing")
+    # p.msg("From: [[%s]], To: [[%s]]" % (refrom, reto))
     text = p.text
     origtext = text
     if args.reorder_shadda:
         text = reorder_shadda(text)
-    zipped_fromto = list(zip(args.refrom, args.reto))
+    zipped_fromto = list(zip(refrom, reto))
 
     def replace_text(text):
         for fromval, toval in zipped_fromto:
-            if args.title:
-                fromval = fromval.replace(args.title, re.escape(p.title))
-                toval = toval.replace(args.title, p.title)
+            if args.pagetitle:
+                fromval = fromval.replace(args.pagetitle, re.escape(p.title))
+                toval = toval.replace(args.pagetitle, p.title)
             text = re.sub(fromval, toval, text, 0, re.M)
         return text
 
