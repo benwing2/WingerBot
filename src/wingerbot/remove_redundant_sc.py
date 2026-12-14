@@ -40,7 +40,7 @@ def check_script_agrees(value_to_check, lang, sc, pagemsg, expand_text, line_or_
         else:
             pagemsg(txt)
 
-    detected_sc = expand_text("{{#invoke:languages/templates|getByCode|%s|findBestScript|%s}}" % (lang, value_to_check))
+    detected_sc = expand_text("{{#invoke:languages/templates|getByCodeAllowEtym|%s|findBestScript|%s}}" % (lang, value_to_check))
     if not detected_sc:
         return False
     if detected_sc == "ms-Arab" and sc == "Arab" and lang == "ms":
@@ -65,7 +65,7 @@ def check_script_agrees(value_to_check, lang, sc, pagemsg, expand_text, line_or_
             )
             return False
         force_detected_sc = expand_text(
-            "{{#invoke:languages/templates|getByCode|%s|findBestScript|%s|true}}" % (lang, value_to_check)
+            "{{#invoke:languages/templates|getByCodeAllowEtym|%s|findBestScript|%s|true}}" % (lang, value_to_check)
         )
         if force_detected_sc == detected_sc:
             line_pagemsg(
@@ -78,6 +78,7 @@ def check_script_agrees(value_to_check, lang, sc, pagemsg, expand_text, line_or_
                 % (lang, detected_sc, force_detected_sc, sc)
             )
         return False
+    line_pagemsg("Detected script %s, identical to explicit script, %s" % (detected_sc, action_msg))
     return True
 
 
