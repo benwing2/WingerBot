@@ -6,7 +6,7 @@ from typing import cast
 import pywikibot, re
 
 from wingerbot import blib
-from wingerbot.blib import getparam, rmparam, msg, errandmsg, tname, pname, site
+from wingerbot.blib import getparam, rmparam, msg, errandmsg, tname, pname, pvalue, site
 from wingerbot.rename import rename_page
 
 templates_to_rename = set()
@@ -16,14 +16,14 @@ template_to_new_name_dict = {}
 template_alias_to_canonical_for_rename = {}
 
 
-def rename_template_and_subpage(index, old_name, new_name, pagemsg, errandpagemsg):
+def rename_template_and_subpage(p, old_name, new_name):
     template_page = pywikibot.Page(site, "Template:%s" % old_name)
     rename_comment = args.comment
     if not rename_comment:
         rename_comment = "rename template preparatory to renaming all uses"
     rename_comment = blib.changelog_to_string(rename_comment, args.comment_tag)
     templates_to_rename.remove(old_name)
-    renp = blib.create_process_page_params(args, index, template_page, no_fetch_text=True)
+    renp = blib.create_process_page_params(args, p.index, template_page, no_fetch_text=True)
     if not rename_page(renp, "Template:%s" % new_name, rename_comment):
         ignore_error = False
         if ignore_rename_errors is True:
@@ -33,26 +33,26 @@ def rename_template_and_subpage(index, old_name, new_name, pagemsg, errandpagems
         else:
             template_couldnt_be_renamed.add(old_name)
         if ignore_error:
-            pagemsg("WARNING: Ignoring rename error for Template:%s -> Template:%s" % (old_name, new_name))
+            p.msg("WARNING: Ignoring rename error for Template:%s -> Template:%s" % (old_name, new_name))
     else:
         # Attempt to rename documentation and talk pages, if they exist; but don't abort if they can't be renamed,
         # as long as the template itself can be renamed.
         docpagename = "Template:%s/documentation" % old_name
         docpage = pywikibot.Page(site, docpagename)
         new_docpagename = "Template:%s/documentation" % new_name
-        if blib.safe_page_exists(docpage, errandpagemsg):
-            renp = blib.create_process_page_params(args, index, docpage, no_fetch_text=True)
+        if blib.safe_page_exists(docpage, p.errandmsg):
+            renp = blib.create_process_page_params(args, p.index, docpage, no_fetch_text=True)
             if not rename_page(renp, new_docpagename, "%s (rename doc page)" % rename_comment):
-                pagemsg(
+                p.msg(
                     "WARNING: Ignoring rename error for doc page %s -> %s" % (old_name, docpagename, new_docpagename)
                 )
         talkpagename = "Template talk:%s" % old_name
         talkpage = pywikibot.Page(site, talkpagename)
         new_talkpagename = "Template talk:%s" % new_name
-        if blib.safe_page_exists(talkpage, errandpagemsg):
-            renp = blib.create_process_page_params(args, index, talkpage, no_fetch_text=True)
+        if blib.safe_page_exists(talkpage, p.errandmsg):
+            renp = blib.create_process_page_params(args, p.index, talkpage, no_fetch_text=True)
             if not rename_page(renp, new_talkpagename, "%s (rename talk page)" % rename_comment):
-                pagemsg(
+                p.msg(
                     "WARNING: Ignoring rename error for talk page %s -> %s" % (old_name, talkpagename, new_talkpagename)
                 )
 
@@ -64,13 +64,7 @@ def process_text_on_page(p):
     if not re.search(r"\{\{\s*(%s)" % "|".join(re.escape(t) for t in templates), text):
         return
 
-    def pagemsg(txt):
-        msg("Page %s %s: %s" % (index, p.title, txt))
-
-    def errandpagemsg(txt):
-        errandmsg("Page %s %s: %s" % (index, p.title, txt))
-
-    pagemsg("Processing")
+    p.msg("Processing")
     notes = []
 
     def append_note(note):
@@ -108,30 +102,30 @@ def process_text_on_page(p):
                             if re.search("^" + paramspec + "$", pn):
                                 if fn(pv):
                                     if negate_messages:
-                                        pagemsg(
+                                        p.msg(
                                             "Skipping because param %s=%s matches filter %s: %s"
                                             % (pn, pv, filt_for_message, origt)
                                         )
                                     elif args.verbose:
-                                        pagemsg("Param %s=%s matches filter %s: %s" % (pn, pv, filt_for_message, origt))
+                                        p.msg("Param %s=%s matches filter %s: %s" % (pn, pv, filt_for_message, origt))
                                     return True
                     else:
                         pn = paramspec
                         pv = getp(pn)
                         if fn(pv):
                             if negate_messages:
-                                pagemsg(
+                                p.msg(
                                     "Skipping because param %s=%s matches filter %s: %s"
                                     % (pn, pv, filt_for_message, origt)
                                 )
                             elif args.verbose:
-                                pagemsg("Param %s=%s matches filter %s: %s" % (pn, pv, filt_for_message, origt))
+                                p.msg("Param %s=%s matches filter %s: %s" % (pn, pv, filt_for_message, origt))
                             return True
                     if negate_messages:
                         if args.verbose:
-                            pagemsg("Processing because filter %s doesn't match: %s" % (filt_for_message, origt))
+                            p.msg("Processing because filter %s doesn't match: %s" % (filt_for_message, origt))
                     else:
-                        pagemsg("Skipping because filter %s doesn't match: %s" % (filt_for_message, origt))
+                        p.msg("Skipping because filter %s doesn't match: %s" % (filt_for_message, origt))
                     return False
 
                 m = re.search("^!(.+?)=(.*)$", filt)
@@ -217,7 +211,7 @@ def process_text_on_page(p):
                     else:  # no break
                         recognized = False
                     if not recognized:
-                        pagemsg("Skipping %s because of unrecognized param %s=%s" % (origt, pn, str(param.value)))
+                        p.msg("Skipping %s because of unrecognized param %s=%s" % (origt, pn, str(param.value)))
                         must_continue = True
                         break
             if must_continue:
@@ -226,9 +220,9 @@ def process_text_on_page(p):
             old_name = template_alias_to_canonical_for_rename.get(tn, tn)
             if old_name in templates_to_rename:
                 new_name = template_to_new_name_dict[old_name]
-                rename_template_and_subpage(index, old_name, new_name, pagemsg, errandpagemsg)
+                rename_template_and_subpage(p, old_name, new_name)
             if old_name in template_couldnt_be_renamed:
-                pagemsg("Skipping %s because template couldn't be renamed" % old_name)
+                p.msg("Skipping %s because template couldn't be renamed" % old_name)
                 continue
 
             if args.from_to_regex:
@@ -247,27 +241,43 @@ def process_text_on_page(p):
                         can_overwrite = True
                         new_param = new_param[1:]
                     if t.has(old_param):
-                        will_overwrite = True
+                        will_store = True
+                        is_overwriting = False
                         if t.has(new_param):
                             if can_overwrite:
-                                pagemsg(
+                                p.msg(
                                     "When renaming %s=%s to %s=, already has %s=%s, overwriting"
                                     % (old_param, getp(old_param), new_param, new_param, getp(new_param))
                                 )
+                                is_overwriting = True
                             else:
-                                pagemsg(
+                                p.msg(
                                     "WARNING: When renaming %s=%s to %s=, already has %s=%s"
                                     % (old_param, getp(old_param), new_param, new_param, getp(new_param))
                                 )
-                                will_overwrite = False
-                        if will_overwrite:
+                                will_store = False
+                        if will_store:
                             t.add(new_param, getparam(t, old_param), before=old_param, preserve_spacing=False)
                             rmparam(t, old_param)
-                            append_note("rename %s= to %s= in {{%s}}" % (old_param, new_param, tn))
+                            append_note("rename %s= to %s= in {{%s}}%s" % (
+                                old_param, new_param, tn, " (overwriting existing)" if is_overwriting else ""
+                            ))
             for param in params_to_remove:
                 if t.has(param):
                     rmparam(t, param)
                     append_note("remove %s= from {{%s}}" % (param, tn))
+            for param in params_to_remove_if_empty:
+                if param == "*":
+                    filtered_params = []
+                    for pram in t.params:
+                        if pvalue(pram):
+                            filtered_params.append(pram)
+                        else:
+                            append_note("remove empty %s= from {{%s}}" % (pname(pram), tn))
+                    t.params[:] = filtered_params
+                elif t.has(param) and not getp(param):
+                    rmparam(t, param)
+                    append_note("remove empty %s= from {{%s}}" % (param, tn))
             for param, value in params_to_add:
                 value = substitute_in_value(value)
                 if getparam(t, param) != value:
@@ -345,11 +355,12 @@ def process_text_on_page(p):
 
             if new_names:
                 new_name = template_to_new_name_dict[tn]
-                blib.set_template_name(t, new_name)
-                append_note("rename {{%s}} to {{%s}}" % (tn, new_name))
+                if tn != new_name:
+                    blib.set_template_name(t, new_name)
+                    append_note("rename {{%s}} to {{%s}}" % (tn, new_name))
 
         if str(t) != origt:
-            pagemsg("Replaced <%s> with <%s>" % (origt, str(t)))
+            p.msg("Replaced <%s> with <%s>" % (origt, str(t)))
 
     comment = args.comment
     if not comment:
@@ -393,13 +404,14 @@ parser.add_argument(
     "--ignore-rename-errors",
     help="Comma-separated list of templates to ignore rename errors for, or 'all' for all templates.",
 )
-parser.add_argument("-r", "--remove", help="Param to remove, can be specified multiple times", action="append")
+parser.add_argument("-r", "--remove", help="Param to remove, can be specified multiple times, or multiple comma-separated params can be given; operates after param renames", action="append")
+parser.add_argument("--remove-if-empty", help="Param to remove if empty, can be specified multiple times, or multiple comma-separated params can be given; operates after param renames; if the value is *, remove all empty params", action="append")
 parser.add_argument(
-    "--from", help="Old name of param, can be specified multiple times", metavar="FROM", dest="from_", action="append"
+    "--from", help="Old name of param, can be specified multiple times, or multiple comma-separated params can be given", metavar="FROM", dest="from_", action="append"
 )
 parser.add_argument(
     "--to",
-    help="New name of param, can be specified multiple times; if param preceded by an !, can overwrite existing param",
+    help="New name of param, can be specified multiple times, or multiple comma-separated params can be given; if param preceded by an !, can overwrite existing param",
     action="append",
 )
 parser.add_argument("--from-to-regex", help="Interpret values in --from and --to as regexes.", action="store_true")
@@ -545,6 +557,7 @@ def process_insert_parts(param: str, value: str) -> tuple[int, list[str]]:
 
 params_to_insert = handle_params_to_add("insert", process_insert_parts)
 params_to_remove = handle_list_param("remove", split_on_comma=True)
+params_to_remove_if_empty = handle_list_param("remove_if_empty", split_on_comma=True)
 filters = handle_list_param("filter")
 
 if len(from_) != len(to):
@@ -574,13 +587,9 @@ if templates_to_rename:
         msg("Template:%s" % tn)
     msg("Renaming templates without any uses ...")
     for index, old_name in enumerate(sorted_templates_to_rename, start=1):
-        def pagemsg(txt):
-            msg("Page %s Template:%s: %s" % (index, old_name, txt))
-        def errandpagemsg(txt):
-            errandmsg("Page %s Template:%s: %s" % (index, old_name, txt))
-
+        renp = blib.create_process_page_params(args, index, "Template:" + old_name, no_fetch_text=True)
         new_name = template_to_new_name_dict[old_name]
-        rename_template_and_subpage(index + 1, old_name, new_name, pagemsg, errandpagemsg)
+        rename_template_and_subpage(renp, old_name, new_name)
     msg("Renaming templates without any uses ... Done.")
 
 if output_pages_to_delete:
