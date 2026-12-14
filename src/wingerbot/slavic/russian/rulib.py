@@ -8,7 +8,7 @@ from typing import Literal
 
 from wingerbot import blib
 from wingerbot.blib import PagemsgCallback, tname
-from wingerbot.lang_utils import AC, GR, CFLEX, DIA, DOTOVER, DOTUNDER, CARON, DUBGR
+from wingerbot.lang_utils import ACUTE as AC, GRAVE as GR, CFLEX, DIAER as DIA, DOTOVER, DOTUNDER, CARON, DOUBLEGRAVE as DUBGR
 
 PSEUDOVOWEL = "\ufff1"  # pseudovowel placeholder
 PSEUDOCONS = "\ufff2"  # pseudoconsonant placeholder
