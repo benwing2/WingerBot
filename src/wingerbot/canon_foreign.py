@@ -371,7 +371,7 @@ def sort_group_changelogs(actions):
 # TRANSLIT_MODULE is the module handling transliteration,
 # match-canonicalization and removal of diacritics.
 def canon_one_page_links(
-    index, pagetitle, text, lang, langname, script, translit_module, templates_seen, templates_changed, addl_params
+    p, lang, langname, script, translit_module, templates_seen, templates_changed, addl_params
 ):
     if not isinstance(script, list):
         script = [script]
@@ -402,6 +402,6 @@ def canon_one_page_links(
         return result
 
     text, actions = blib.process_one_page_links(
-        index, pagetitle, text, [lang], process_param, templates_seen, templates_changed
+        p, [lang], process_param, templates_seen, templates_changed
     )
     return text, "%s: %s" % (langname, sort_group_changelogs(actions))
