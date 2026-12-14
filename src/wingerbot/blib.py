@@ -10,7 +10,7 @@ from mwparserfromhell.nodes import Template
 from mwparserfromhell.nodes.extras import Parameter
 from mwparserfromhell.wikicode import Wikicode
 from collections import defaultdict
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import Any, Literal, cast
 import xml.sax
 import difflib
@@ -27,12 +27,14 @@ type ProcessPageRetval = tuple[str | None, ChangelogComment | None] | None
 type PagemsgCallback = Callable[[str], None]
 type ExpandTextCallback = Callable[[str], str | Literal[False]]
 type Langparam = str | tuple[Literal["direct"], str]
-type ProcessLinksParam = tuple[str, *tuple[Any, ...]]
+type ProcessParamValues = tuple[str, *tuple[Any, ...]]
+type ProcessTemplateLinkCallback = Callable[[ProcessTemplateLinkParams], ChangelogComment | None]
+type SimpleProcessTemplateLinkCallback = Callable[[SimpleProcessTemplateLinkParams], None]
 type ParamOrParamList = str | list[str]
 type PagePrefix = int | str | None
 
 class ProcessPageParams:
-    def __init__(self, args: argparse.Namespace, index: Index, pagetitle: str, pagetext: str, page: pywikibot.Page | None = None, prev_comment: ChangelogComment | None = None,
+    def __init__(self, args: argparse.Namespace, index: Index, pagetitle: str, pagetext: str, page: Page | None = None, prev_comment: ChangelogComment | None = None,
                  msg_index: str | None = None, msg_title: str | None = None):
         self.args = args
         self.index = index
@@ -65,8 +67,7 @@ class ProcessPageParams:
         return expand_text(tempcall, self.title, self.msg, self.args.verbose)
 
 
-type NewProcessTextOnPageCallback = Callable[[ProcessPageParams], ProcessPageRetval]
-type ProcessPageCallback = Callable[[Index, Page], ProcessPageRetval]
+type ProcessTextOnPageCallback = Callable[[ProcessPageParams], ProcessPageRetval]
 
 
 # Don't include t-simple here because it also has a langname= param that may need changing. (In any case, t-simple
@@ -217,6 +218,13 @@ def tname(template: Template) -> str:
 def pname(param: Parameter) -> str:
     before, name, after = parse_template_name(str(param.name))
     return name
+
+
+def pvalue(param: Parameter, nostrip: bool = False) -> str:
+    val = str(param.value)
+    if not nostrip:
+        val = val.strip()
+    return val
 
 
 def set_template_name(template: Template, name: str, origname: str | None = None) -> None:
@@ -616,9 +624,9 @@ def create_process_page_params(
     but since Pylance doesn't know that, you may have to assert this."""
     if type(page) is str:
         pagetitle = page
-        pwpage = pywikibot.Page(site, page)
+        pwpage = Page(site, page)
     else:
-        assert type(page) is Page
+        assert isinstance(page, Page)
         pwpage = page
         # FUCKME, you can pass in an illegal page title when creating the Page without error, but all attempts
         # to retrieve the title fail with an InvalidTitleError. This seems a design flaw. The only way I can
@@ -635,11 +643,11 @@ def create_process_page_params(
         p.msg(must_exist if type(must_exist) is str else "Skipping; page doesn't exist")
         return
     if not no_fetch_text:
-        p.text = safe_page_text(page, p.errandmsg)
+        p.text = safe_page_text(pwpage, p.errandmsg)
     return p
 
 
-def do_edit(args: argparse.Namespace, index: Index, page: Page | str, process: NewProcessTextOnPageCallback,
+def do_edit(args: argparse.Namespace, index: Index, page: Page | str, process: ProcessTextOnPageCallback,
             no_fetch_text: bool = False, must_exist: bool = False, msg_index: str | None = None,
             msg_title: str | None = None) -> None:
     p = create_process_page_params(args, index, page, no_fetch_text=no_fetch_text, must_exist=must_exist,
@@ -800,7 +808,7 @@ def yield_articles(
     if not recurse:
         # Only use when non-recursive. Has a recurse= flag but doesn't allow for prune_cats_regex, doesn't correctly
         # ignore subcats and pages that may be seen multiple times.
-        for article in page.articles(start=start):
+        for article in page.members(startprefix=start):
             if seen is None:
                 yield article
             else:
@@ -818,7 +826,7 @@ def yield_articles(
             recurse=True,
             verbose=verbose,
         ):
-            for article in subcat.articles(start=start):
+            for article in subcat.articles(startprefix=start):
                 if seen is None:
                     yield article
                 else:
@@ -1288,6 +1296,16 @@ def create_argparser(
             help="When processing categories, do the category and subcategories instead of pages belong to the category.",
         )
         parser.add_argument(
+            "--do-pages-and-subcats",
+            action="store_true",
+            help="When processing categories, do pages belonging to the category as well as subcategories.",
+        )
+        parser.add_argument(
+            "--do-pages-cat-and-subcats",
+            action="store_true",
+            help="When processing categories, do pages belonging to the category, the category itself and subcategories.",
+        )
+        parser.add_argument(
             "--recursive",
             action="store_true",
             help="In conjunction with --cats, recursively process pages in subcategories.",
@@ -1514,7 +1532,7 @@ def do_pagefile_cats_refs(
     args,
     start,
     end,
-    process: NewProcessTextOnPageCallback,
+    process: ProcessTextOnPageCallback,
     default_pages=[],
     default_cats=[],
     default_refs=[],
@@ -1609,7 +1627,7 @@ def do_pagefile_cats_refs(
 
         if page_should_be_filtered_out(pagetitle, errandpagemsg):
             return None
-        if args.only_lang:
+        if hasattr(args, "only_lang") and args.only_lang:
             retval = find_lang_section_for_only_lang(text, args.only_lang, pagemsg)
             if retval is None:
                 return None
@@ -1659,7 +1677,7 @@ def do_pagefile_cats_refs(
         else:
             do_edit(args, index, page, do_process_page, no_fetch_text=no_fetch_text)
 
-    if args.stdin or args.find_regex or args.begin_end:
+    if hasattr(args, "stdin") and (args.stdin or args.find_regex or args.begin_end):
         pages_to_filter = None
         if args.pages:
             pages_to_filter = set(split_arg(args.pages, canonicalize=canonicalize_pagename))
@@ -1767,7 +1785,7 @@ def do_pagefile_cats_refs(
         if args.cats or args.category_file:
 
             def do_cat(cat):
-                if args.do_cat_and_subcats:
+                def do_subcats(this_page):
                     for index, subcat in cat_subcats(
                         cat,
                         start,
@@ -1775,25 +1793,12 @@ def do_pagefile_cats_refs(
                         seen=seen,
                         filter_cats_regex=args_filter_cats,
                         prune_cats_regex=args_prune_cats,
-                        do_this_page=True,
+                        do_this_page=this_page,
                         recurse=args.recursive,
                         verbose=args.verbose,
                     ):
                         process_pywikibot_page(index, subcat, no_check_seen=True)
-                elif args.do_subcats:
-                    for index, subcat in cat_subcats(
-                        cat,
-                        start,
-                        end,
-                        seen=seen,
-                        filter_cats_regex=args_filter_cats,
-                        prune_cats_regex=args_prune_cats,
-                        do_this_page=False,
-                        recurse=args.recursive,
-                        verbose=args.verbose,
-                    ):
-                        process_pywikibot_page(index, subcat, no_check_seen=True)
-                else:
+                def do_pages():
                     for index, page in cat_articles(
                         cat,
                         start,
@@ -1806,13 +1811,26 @@ def do_pagefile_cats_refs(
                         verbose=args.verbose,
                     ):
                         process_pywikibot_page(index, page, no_check_seen=True)
+                if args.do_pages_cat_and_subcats:
+                    do_pages()
+                    do_subcats(True)
+                elif args.do_pages_and_subcats:
+                    do_pages()
+                    do_subcats(False)
+                elif args.do_cat_and_subcats:
+                    do_subcats(True)
+                elif args.do_subcats:
+                    do_subcats(False)
+                else:
+                    do_pages()
 
             if args.cats:
                 for cat in split_arg(args.cats):
                     do_cat(cat)
             if args.category_file:
-                for _, cat in iter_items_from_file(args.category_file):
-                    do_cat(cat)
+                for cat_file in split_arg(args.category_file):
+                    for _, cat in iter_items_from_file(cat_file):
+                        do_cat(cat)
         if args.refs:
             for ref in split_arg(args.refs):
                 # We don't use ref_namespaces here because the user might not want it.
@@ -1998,6 +2016,9 @@ def try_repeatedly[T](
                 return None
             if "protectednamespace-interface" in str(e):
                 log_exception("Protected namespace interface: Disallowed", e, skipping=True)
+                return None
+            if "no-direct-editing" in str(e):
+                log_exception("Direct editing via API is not supported for this content model", e, skipping=True)
                 return None
             # except (pywikibot.exceptions.Error, Exception) as e:
             log_exception("Error", e)
@@ -2239,13 +2260,10 @@ def split_alternating_runs_and_strip_spaces(segment_runs, splitchar, preserve_sp
 
 
 @dataclass
-class ProcessLinks:
-    # The index of the page containing the template being processed.
-    index: Index
-    # The title of the page containing the template being processed.
-    pagetitle: str
-    # The raw text of the page containing the template being processed.
-    text: str
+class ProcessTemplateLinkParams:
+    # A structure describing the index, title and raw text of the page of hte page containing the template being
+    # processed, along with functions like msg() and errandmsg().
+    p: ProcessPageParams
     # The result of calling `parse_text()` on the text of the page containing the template being processed (an
     # mwparserfromhell structure).
     parsed: Wikicode
@@ -2260,13 +2278,35 @@ class ProcessLinks:
     # processed, and the remaining elements specify the parameters being processed and depend on the value of the first
     # element. The exact format is documented below in the comment above the doparam() function inside of the
     # do_process_one_page_links() function inside of process_one_page_links().
-    param: ProcessLinksParam
+    param: ProcessParamValues
     # The parameter holding the language of the value being considered, or None for a language-specific template.
     langparam: str | None
     # Any additional parameters that the caller wants to pass to the processing function. This is not used by the
     # processing code itself, but can be used to pass additional information from the caller to the processing code.
-    addl_params: dict[str, Any] = {}
+    addl_params: dict[str, Any] = field(default_factory=dict)
 
+
+@dataclass
+class SimpleProcessTemplateLinkParams:
+    # The full ProcessTemplateLinkParams structure describing the page, template and param on the template being
+    # processed.
+    full: ProcessTemplateLinkParams
+    # The original version of the foreign parameter value.
+    orig_foreign: str
+    # The new version of the foreign parameter value. If changed upon return from the process() callback, the
+    # parameter will be changed appropriately.
+    foreign: str
+    # The original version of the Latin parameter value.
+    orig_latin: str
+    # The new version of the Latin parameter value. If changed upon return from the process() callback, the
+    # parameter will be changed appropriately.
+    latin: str
+    # The changelog comment (string or list of strings) for the change. If left unchanged, and either `foreign` or
+    # `latin` have been changed from their original values, a changelog summary will be auto-generated.
+    changelog: ChangelogComment | None = None
+
+
+type InlineModifierValue = str | ParamWithInlineModifier
 
 class ParamWithInlineModifier:
     """Represents a parameter with inline modifiers, such as "foo<mod1:val1><mod2:val2>". Modifiers are allowed to
@@ -2283,21 +2323,26 @@ class ParamWithInlineModifier:
     def __init__(
         self,
         mainval: str,
-        modifiers: list[tuple[str, str]],
+        modifiers: list[tuple[str, InlineModifierValue]],
         preceding_whitespace: str = "",
         following_whitespace: str = "",
+        build_modifier: Callable[[str, str], str] | None = None,
     ):
         self.mainval = mainval
         self.modifiers = modifiers
         self.preceding_whitespace = preceding_whitespace
         self.following_whitespace = following_whitespace
+        self.build_modifier = build_modifier
 
-    def reconstruct_param(self):
-        """Reconstruct the parameter with inline modifiers into a string, including any preceding and following
-        whitespace."""
+    def rebuild(self):
+        """Rebuild the parameter with inline modifiers into a string, including preceding and following whitespace."""
         parts = [self.mainval]
         for mod, val in self.modifiers:
-            parts.append("<%s:%s>" % (mod, val))
+            if self.build_modifier:
+                modifier = self.build_modifier(mod, val)
+            else:
+                modifier = "<%s:%s>" % (mod, val)
+            parts.append(modifier)
         return self.preceding_whitespace + "".join(parts) + self.following_whitespace
 
     def get_modifier(self, mod: str, allow_multiple: bool = False) -> str | list[str] | None:
@@ -2369,7 +2414,10 @@ class ParamWithInlineModifier:
         self.modifiers = new_modifiers
 
 
-def parse_inline_modifier(value: str) -> ParamWithInlineModifier:
+def parse_inline_modifier(
+    value: str, pre_normalize_modifier: Callable[[str], str] | None = None,
+    build_modifier: Callable[[str, str], str] | None = None,
+) -> ParamWithInlineModifier:
     """Parse a parameter value with inline modifiers (e.g. "foo<mod:val>") into a ParamWithInlineModifier object.
     Allows for and preserves whitespace before and after the main value and modifiers."""
     m = re.search(r"^(\s*)(.*?)(\s*)$", value)
@@ -2381,53 +2429,55 @@ def parse_inline_modifier(value: str) -> ParamWithInlineModifier:
     for k in range(1, len(segments), 2):
         if segments[k + 1] != "":
             raise ParseException("Extraneous text '" + segments[k + 1] + "' after modifier")
-        m = re.search("^<(.*)>$", segments[k])
+        modifier = segments[k]
+        if pre_normalize_modifier:
+            modifier = pre_normalize_modifier(modifier)
+        m = re.search("^<(.*)>$", modifier)
         if not m:
-            raise ValueError("Internal error: Modifier '" + segments[k] + "' isn't surrounded by angle brackets")
+            raise ValueError("Internal error: Modifier '" + modifier + "' isn't surrounded by angle brackets")
         modtext = m.group(1)
         m = re.search("^([a-zA-Z0-9+_-]+):(.*)$", modtext)
         if not m:
-            raise ParseException("Modifier " + segments[k] + " lacks a recognized prefix")
+            raise ParseException("Modifier " + modifier + " lacks a recognized prefix")
         prefix, val = m.groups()
         modifiers.append((prefix, val))
-    return ParamWithInlineModifier(mainval, modifiers, preceding_whitespace, following_whitespace)
+    return ParamWithInlineModifier(mainval, modifiers, preceding_whitespace, following_whitespace,
+                                   build_modifier)
 
 
-# Process link-like templates containing foreign text in specified language(s). PROCESS_PARAM is the function called,
-# which is called with a single argument, an object of type ProcessLinks holding information on the page; its index
-# (normally an integer); the page text; the template on the page; the language code of the template; the combination of
-# parameters in the template containing the foreign text and Latin transliteration; and the parameter holding the
-# language code of the template. If the function makes any in-place modifications to the template, it should return
-# a changelog string or a list of changelog strings; otherwise it should return False.
+# Process link-like templates containing foreign text in specified language(s). `process` is the function called, which
+# is called with a single argument, an object of type ProcessTemplateLinkParams holding information on the page; its
+# index (normally an integer); the page text; the template on the page; the language code of the template; the
+# combination of parameters in the template containing the foreign text and Latin transliteration; and the parameter
+# holding the language code of the template. If the function makes any in-place modifications to the template, it
+# should return a changelog string or a list of changelog strings; otherwise it should return None.
 #
 # Returns two values: the changed text along with a list of changelog messages (created by collecting all the changelog
-# strings returned by PROCESS_PARAM).
+# strings returned by `process`).
 #
-# INDEX is the index of the page to process; PAGETITLE is its title; and TEXT is its text.
+# `index` is the index of the page to process; `pagetitle` is its title; and `text` is its text.
 #
-# LANGS is a list of the language code(s) of the languages to do; only templates referencing the specified language(s)
+# `langs` is a list of the language code(s) of the languages to do; only templates referencing the specified language(s)
 # will be processed.
 #
-# TEMPLATES_SEEN and TEMPLATES_CHANGED on entry should be empty dictionaries. On exit, the keys will record the names
-# respectively of templates "seen" (where PROCESS_PARAM was called at least once on the template) and templates
-# "changed" (where at least one change was made to the template by PROCESS_PARAM). Note the PROCESS_PARAM may be
-# called multiple times on certain templates (e.g. {{affix}}, {{alt}} and other templates containing multiple values).
+# `templates_seen` and `templates_changed` on entry should be empty dictionaries. On exit, the keys will record the
+# names respectively of templates "seen" (where `process` was called at least once on the template) and templates
+# "changed" (where at least one change was made to the template by `process`). Note the `process` may be called multiple
+# times on certain templates (e.g. {{affix}}, {{alt}} and other templates containing multiple values).
 #
-# If SPLIT_TEMPLATES is given, then if the transliteration of a given parameter contains multiple entries, the template
-# is split into multiple copies, each with one of the entries, and the templates are comma-separated. SPLIT_TEMPLATES
-# is either True (which splits on commas) or a string specifying a regex used for splitting; optional whitespace is
-# automatically added to both sides of the regex. (FIXME: This is currently disabled because it needs rethinking and
-# expansion to make it more robust.)
+# If `split_templates` is given, then if the transliteration of a given parameter contains multiple entries, the
+# template is split into multiple copies, each with one of the entries, and the templates are comma-separated.
+# `split_templates` is either True (which splits on commas) or a string specifying a regex used for splitting; optional
+# whitespace is automatically added to both sides of the regex. (FIXME: This is currently disabled because it needs
+# rethinking and expansion to make it more robust.)
 #
-# If INCLUDE_NOTFOREIGN is given, then PROCESS_PARAM will be called on templates referencing one of the languages in
-# LANGS but not containing any foreign-script values. In that case, the first element of the tuple passed in `param`
-# to PROCESS_PARAM will be "notforeign". See below.
+# If `include_notforeign` is given, then `process` will be called on templates referencing one of the languages in
+# `langs` but not containing any foreign-script values. In that case, the first element of the tuple passed in `param`
+# to `process` will be "notforeign". See below.
 def process_one_page_links(
-    index: Index,
-    pagetitle: str,
-    text: str,
+    p: ProcessPageParams,
     langs: list[str],
-    process_param: Callable[[ProcessLinks], ChangelogComment | Literal[False]],
+    process: ProcessTemplateLinkCallback,
     templates_seen: dict[str, int],
     templates_changed: dict[str, int],
     split_templates=None,
@@ -2436,13 +2486,9 @@ def process_one_page_links(
     def lang_prefix_template(tn):
         return ":" in tn or re.search("^[a-z][a-z][a-z]?-", tn)
 
-    # Process the link-like templates on the page with the given title and text,
-    # calling PROCESSFN for each pair of foreign/Latin. Return a list of
-    # changelog actions.
-    def do_process_one_page_links(index, pagetitle, parsed, processfn):
-        def pagemsg(txt):
-            msg("Page %s %s: %s" % (index, pagetitle, txt))
-
+    # Process the link-like templates on the page with the given title and text, calling `processfn` for each pair of
+    # foreign/Latin. Return a list of changelog actions.
+    def do_process_one_page_links(p: ProcessPageParams, parsed, processfn):
         actions = []
         for t in parsed.filter_templates():
             tn = tname(t)
@@ -2515,7 +2561,7 @@ def process_one_page_links(
             #
             # Before calling `processfn`, checks are made to ensure that the language is one of those in `langs` and the
             # requested parameter actually has a value. The return value is True if any changes were made, otherwise False.
-            def doparam(langparam: Langparam, param: ProcessLinksParam) -> bool:
+            def doparam(langparam: Langparam, param: ProcessParamValues) -> bool:
                 tlang, tlangparam = get_lang_and_langparam(langparam)
                 if tlang not in langs:
                     return False
@@ -2538,7 +2584,7 @@ def process_one_page_links(
                             param = ("inline", foreign_param, foreign_mod, latin_mod, inline_mod)
 
                     saw_template[0] = True
-                    obj = ProcessLinks(index, pagetitle, text, parsed, t, origt, tlang, param, tlangparam)
+                    obj = ProcessTemplateLinkParams(p, parsed, t, origt, tlang, param, tlangparam)
                     result = processfn(obj)
                     if result:
                         if isinstance(result, list):
@@ -2550,7 +2596,7 @@ def process_one_page_links(
                         return True
                     return False
                 except ParseException as e:
-                    pagemsg("Exception processing lang %s, param %s in template %s: %s" % (tlang, param, str(t), e))
+                    p.msg("Exception processing lang %s, param %s in template %s: %s" % (tlang, param, str(t), e))
                     return False
 
             # Call doparam() and hence `processfn` on a given foreign-script/Latin-translit combination with an optional
@@ -2594,7 +2640,7 @@ def process_one_page_links(
                 if isinstance(other_lang_param, (str, list)):
                     other_lang_val, other_lang_param = getpm(other_lang_param)
                     if other_lang_val:
-                        pagemsg(
+                        p.msg(
                             "Skipping param %s=%s with alt param %s=%s because it is in a different lang %s=%s: %s"
                             % (param, paramval, altparam, altval, other_lang_param, other_lang_val, str(t))
                         )
@@ -2603,7 +2649,7 @@ def process_one_page_links(
                     m = re.search("^([A-Za-z0-9._-]+):(.*)$", paramval)
                     if m:
                         other_lang_val, actual_paramval = m.groups()
-                        pagemsg(
+                        p.msg(
                             "Skipping param %s=%s because of it begins with other-language prefix '%s:': %s"
                             % (param, paramval, other_lang_val, str(t))
                         )
@@ -2612,13 +2658,13 @@ def process_one_page_links(
                     try:
                         inline_mod = parse_inline_modifier(paramval)
                         if altval:
-                            pagemsg(
+                            p.msg(
                                 "WARNING: Found inline modifier in param %s=%s along with alt param %s=%s, can't process: %s"
                                 % (param, paramval, altparam, altval, str(t))
                             )
                             return False
                         if other_lang_param and inline_mod.get_modifier("lang") is not None:
-                            pagemsg(
+                            p.msg(
                                 "Skipping param %s=%s because of inline 'lang' modifier: %s" % (param, paramval, str(t))
                             )
                             return False
@@ -2627,7 +2673,7 @@ def process_one_page_links(
                         else:
                             return doparam(langparam, ("inline", param, None, "tr", inline_mod))
                     except ParseException as e:
-                        pagemsg(
+                        p.msg(
                             "WARNING: Exception processing lang %s, param %s=%s in template %s: %s"
                             % (tlang, param, paramval, str(t), e)
                         )
@@ -3052,11 +3098,11 @@ def process_one_page_links(
                 # FUCKME: This is a complicated template, might be doing it wrong
                 doparam("1", ("separate", "5", None))
                 doparam("1", ("separate", "6", None))
-                for p in ["card", "ord", "adv", "mult", "dis", "coll", "frac", "optx", "opt2x"]:
-                    if getp(p + "alt"):
-                        doparam("1", ("separate", p + "alt", p + "tr"))
+                for pn in ["card", "ord", "adv", "mult", "dis", "coll", "frac", "optx", "opt2x"]:
+                    if getp(pn + "alt"):
+                        doparam("1", ("separate", pn + "alt", pn + "tr"))
                     else:
-                        doparam("1", ("separate", p, p + "tr"))
+                        doparam("1", ("separate", pn, pn + "tr"))
                 if getp("alt"):
                     doparam("1", ("separate", "alt", "tr"))
                 else:
@@ -3214,56 +3260,52 @@ def process_one_page_links(
         return actions
 
     actions = []
-    newtext = [text]
-    parsed = parse_text(text)
+    parsed = parse_text(p.text)
 
     # First split up any templates with commas in the Latin.
     if split_templates:
         assert False, "split_templates not currently supported"
-        #    def pagemsg(txt):
-        #        msg("Page %s %s: %s" % (index, pagetitle, txt))
-
-        #    def process_param_for_splitting(obj):
-        #        if isinstance(obj.param, list):
-        #            fromparam, toparam = obj.param
-        #        else:
-        #            fromparam = obj.param
-        #        if fromparam == "page title":
-        #            foreign = obj.pagetitle
-        #        else:
-        #            foreign = getparam(obj.t, fromparam)
-        #        latin = getparam(obj.t, obj.paramtr)
-        #        if (re.search(split_templates, latin) and not
-        #                re.search(split_templates, foreign)):
-        #            trs = re.split(r"\s*" + split_templates + r"\s*", latin)
-        #            oldtemp = str(obj.t)
-        #            newtemps = []
-        #            for tr in trs:
-        #                addparam(obj.t, obj.paramtr, tr)
-        #                newtemps.append(str(obj.t))
-        #            newtemp = ", ".join(newtemps)
-        #            old_newtext = newtext[0]
-        #            pagemsg("Splitting template %s into %s" % (oldtemp, newtemp))
-        #            new_newtext = old_newtext.replace(oldtemp, newtemp)
-        #            if old_newtext == new_newtext:
-        #                pagemsg("WARNING: Unable to locate old template when splitting trs on commas: %s"
-        #                        % oldtemp)
-        #            elif len(new_newtext) - len(old_newtext) != len(newtemp) - len(oldtemp):
-        #                pagemsg("WARNING: Length mismatch when splitting template on tr commas, may have matched multiple templates: old=%s, new=%s" % (
-        #                    oldtemp, newtemp))
-        #            newtext[0] = new_newtext
-        #            return ["split %s=%s" % (obj.paramtr, latin)]
-        #        return []
+        #def process_param_for_splitting(obj):
+        #    if isinstance(obj.param, list):
+        #        fromparam, toparam = obj.param
+        #    else:
+        #        fromparam = obj.param
+        #    if fromparam == "page title":
+        #        foreign = obj.pagetitle
+        #    else:
+        #        foreign = getparam(obj.t, fromparam)
+        #    latin = getparam(obj.t, obj.paramtr)
+        #    if (re.search(split_templates, latin) and not
+        #            re.search(split_templates, foreign)):
+        #        trs = re.split(r"\s*" + split_templates + r"\s*", latin)
+        #        oldtemp = str(obj.t)
+        #        newtemps = []
+        #        for tr in trs:
+        #            addparam(obj.t, obj.paramtr, tr)
+        #            newtemps.append(str(obj.t))
+        #        newtemp = ", ".join(newtemps)
+        #        old_newtext = newtext[0]
+        #        p.msg("Splitting template %s into %s" % (oldtemp, newtemp))
+        #        new_newtext = old_newtext.replace(oldtemp, newtemp)
+        #        if old_newtext == new_newtext:
+        #            p.msg("WARNING: Unable to locate old template when splitting trs on commas: %s"
+        #                    % oldtemp)
+        #        elif len(new_newtext) - len(old_newtext) != len(newtemp) - len(oldtemp):
+        #            p.msg("WARNING: Length mismatch when splitting template on tr commas, may have matched multiple templates: old=%s, new=%s" % (
+        #                oldtemp, newtemp))
+        #        newtext[0] = new_newtext
+        #        return ["split %s=%s" % (obj.paramtr, latin)]
+        #    return []
         #
-        #    actions += do_process_one_page_links(index, pagetitle, parsed, process_param_for_splitting)
-        #    parsed = parse_text(newtext[0])
+        #actions += do_process_one_page_links(p, parsed, process_param_for_splitting)
+        #parsed = parse_text(newtext[0])
 
-    actions += do_process_one_page_links(index, pagetitle, parsed, process_param)
+    actions += do_process_one_page_links(p, parsed, process)
     return str(parsed), actions
 
 
 #def process_one_page_links_wrapper(p):
-#    return process_one_page_links(p.index, p.title)
+#    return process_one_page_links(p)
 #
 #if "," in cattype:
 #    cattypes = cattype.split(",")
@@ -3302,6 +3344,78 @@ def process_one_page_links(
 #        for index, page in cat_articles(cats, start, end):
 #            do_edit(args, index, page, process_one_page_links_wrapper)
 
+
+def simple_process_one_page_links(
+    p: ProcessPageParams,
+    langs: list[str],
+    process: SimpleProcessTemplateLinkCallback,
+    templates_seen: dict[str, int] | None = None,
+    templates_changed: dict[str, int] | None = None,
+    split_templates: Literal[True] | str | None = None,
+    include_notforeign: bool = False,
+):
+    def process_one_param(obj):
+        notes = []
+
+        def getp(param):
+            return getparam(obj.t, param)
+
+        foreign = None
+        latin = None
+        match obj.param:
+            case ("separate", foreign, latin):
+                foreign = getp(foreign)
+                latin = getp(latin)
+            case ("separate-title", foreign_dest, latin):
+                foreign = p.title
+                latin = getp(latin)
+            case ("inline", foreign_param, foreign_mod, latin_mod, inline_mod):
+                foreign = inline_mod.mainval if foreign_mod is None else inline_mod.get_modifier(foreign_mod)
+                latin = inline_mod.get_modifier(latin_mod)
+            case ("notforeign"):
+                pass
+            case _:
+                p.msg("WARNING: Unrecognized obj.param structure: %s" % obj.param)
+        if not foreign or not latin or latin in ["-", "?"]:
+            p.msg("Skipped: foreign=%s, latin=%s in %s" % (foreign, latin, str(obj.t)))
+        else:
+            newlatin = do_convert_g_breve(latin)
+            if latin == newlatin:
+                p.msg("Skipped: foreign=%s, latin=%s in %s" % (foreign, latin, str(obj.t)))
+            else:
+
+                def make_orig_template(foreignparam, foreign):
+                    if obj.langparam == "1":
+                        return "{{%s|%s|...|%s=%s}}" % (tname(obj.t), obj.tlang, foreignparam, foreign)
+                    else:
+                        return "{{%s|...|%s|...|%s=%s}}" % (tname(obj.t), obj.tlang, foreignparam, foreign)
+
+                match obj.param:
+                    case ("separate" | "separate-title", foreignparam, latinparam):
+                        origtemp = make_orig_template(foreignparam, foreign)
+                        p.msg("In %s, replacing %s=%s with %s" % (origtemp, latinparam, latin, newlatin))
+                        notes.append("replace %s=%s with %s in %s" % (latinparam, latin, newlatin, origtemp))
+                        addparam(obj.t, latinparam, newlatin)
+                    case ("inline", foreign_param, foreign_mod, latin_mod, inline_mod):
+                        origtemp = make_orig_template(foreign_param, getp(foreign_param))
+                        p.msg("In %s, replacing <%s:%s> with %s" % (origtemp, latin_mod, latin, newlatin))
+                        notes.append("replace <%s:%s> with %s in %s" % (latin_mod, latin, newlatin, origtemp))
+                        inline_mod.set_modifier(latin_mod, newlatin)
+                        addparam(obj.t, foreign_param, inline_mod.reconstruct_param())
+                    case _:
+                        p.msg("WARNING: Unrecognized obj.param structure: %s" % obj.param)
+                return notes
+        return None
+
+        newtext, actions = blib.process_one_page_links(
+            p, ["fa", "fa-cls", "fa-ira", "prs"], process_param, templates_seen, templates_changed
+        )
+        if args.overall_comment:
+            overall_comment = "%s: %s" % (args.overall_comment, "; ".join(blib.group_notes(actions)))
+            return newtext, overall_comment
+        else:
+            return newtext, actions
+        
 
 def output_process_links_template_counts(templates_seen, templates_changed):
     msg("Templates seen:")
@@ -3449,7 +3563,7 @@ def split_text_into_subsections(
     header_equals = "=" * only_level if only_level is not None else "==+"
     if header_re is None:
         header_re = r"[^=\n]+"
-    subsections = re.split(r"(^%s[ \t]*%s[ \t]*%s[ \t]*\n)" % (header_equals, header_equals), secbody, 0, re.M)
+    subsections = re.split(r"(^%s[ \t]*%s[ \t]*%s[ \t]*\n)" % (header_equals, header_re, header_equals), secbody, 0, re.M)
     header_list = []
     subsections_by_header = defaultdict(list)
     levels = {}
@@ -3585,6 +3699,7 @@ def find_modifiable_lang_section(
         langname = None
     if langname is None:
         sections = [text]
+        secs = SplitTextIntoSectionsResult(sections, {}, [])
         j = 0
         has_non_lang = False
         secbody, sectail = split_trailing_separator_and_categories(sections[j])
@@ -3616,7 +3731,7 @@ def find_modifiable_lang_section(
     if force_final_nls:
         secbody, sectail = force_two_newlines_in_secbody(secbody, sectail)
 
-    return ModifiableLangSection(secs, j, secbody, sectail, has_non_lang)
+    return ModifiableLangSection(secs, j, secbody, sectail, has_non_lang, force_final_nls)
 
 
 def map_etym_sections(secbody: str, pagemsg: PagemsgCallback, fn: Callable[[str | None, str], str | None]) -> str:
