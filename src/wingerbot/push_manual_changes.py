@@ -103,7 +103,7 @@ def split_template_changes_to_dict(template_changes):
 
 def filter_split_changes_removing_no_effect_lines(direcfile_changes_dict, origfile_changes_dict):
     filtered_direcfile_changes_dict = {}
-    for index, (pagetitle, to_changes) in enumerate(direcfile_changes_dict.items()):
+    for index, (pagetitle, to_changes) in enumerate(direcfile_changes_dict.items(), start=1):
 
         def pagemsg(txt):
             msg("Page %s %s: %s" % (index, pagetitle, txt))
