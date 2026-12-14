@@ -1466,7 +1466,7 @@ language_groups = {
             "Orizaba",
             "Pajapan",
             "Santa María La Alta",
-            "Sierrra Negra",
+            "Sierra Negra",
             "Southeastern Puebla",
             "Tabasco",
             "Temascaltepec",
@@ -1722,7 +1722,7 @@ language_groups = {
     },
     "Russian": {
         # exclude Taimyr Pidgin Russian
-        "indent": lambda lang: lang.endswith(" Russsian") and not lang.endswith(" Pidgin Russian"),
+        "indent": lambda lang: lang.endswith(" Russian") and not lang.endswith(" Pidgin Russian"),
         "rename": {
             "Cyrillic": "Russian",
             "Roman": "Latin",
