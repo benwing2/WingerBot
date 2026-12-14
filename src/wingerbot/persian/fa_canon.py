@@ -8,7 +8,6 @@ from wingerbot.canon_foreign import canon_one_page_links, show_failure
 from wingerbot.persian import fa_translit
 
 parser = blib.create_argparser("Clean up Persian transliterations")
-parser.add_argument("--direcfile", help="File containing output from find_regex.py, to process")
 parser.add_argument("--test", help="Test fa_translit.py", action="store_true")
 parser.add_argument("--convert-g-breve", help="Convert ğ and ǧ to ġ", action="store_true")
 parser.add_argument("--overall-comment", help="Overall comment to add to final changelog msg")
@@ -37,20 +36,18 @@ def process_text_on_page(p):
 
             foreign = None
             latin = None
-            if obj.param[0] == "separate":
-                _, foreign, latin = obj.param
-                foreign = getp(foreign)
-                latin = getp(latin)
-            elif obj.param[0] == "separate-p.title":
-                _, foreign_dest, latin = obj.param
-                foreign = p.title
-                latin = getp(latin)
-            elif obj.param[0] == "inline":
-                _, foreign_param, foreign_mod, latin_mod, inline_mod = obj.param
-                foreign = inline_mod.mainval if foreign_mod is None else inline_mod.get_modifier(foreign_mod)
-                latin = inline_mod.get_modifier(latin_mod)
-            else:
-                assert False, "Unrecognized value for obj.param[0]=%s" % obj.param[0]
+            match obj.param:
+                case ("separate", foreign, latin):
+                    foreign = getp(foreign)
+                    latin = getp(latin)
+                case ("separate-title", foreign_dest, latin):
+                    foreign = p.title
+                    latin = getp(latin)
+                case ("inline", foreign_param, foreign_mod, latin_mod, inline_mod):
+                    foreign = inline_mod.mainval if foreign_mod is None else inline_mod.get_modifier(foreign_mod)
+                    latin = inline_mod.get_modifier(latin_mod)
+                case _:
+                    p.msg("WARNING: Unrecognized obj.param structure: %s" % obj.param)
             if not foreign or not latin or latin in ["-", "?"]:
                 p.msg("Skipped: foreign=%s, latin=%s in %s" % (foreign, latin, str(obj.t)))
             else:
@@ -65,24 +62,25 @@ def process_text_on_page(p):
                         else:
                             return "{{%s|...|%s|...|%s=%s}}" % (tname(obj.t), obj.tlang, foreignparam, foreign)
 
-                    if obj.param[0] in ["separate", "separate-p.title"]:
-                        _, foreignparam, latinparam = obj.param
-                        origtemp = make_orig_template(foreignparam, foreign)
-                        p.msg("In %s, replacing %s=%s with %s" % (origtemp, latinparam, latin, newlatin))
-                        notes.append("replace %s=%s with %s in %s" % (latinparam, latin, newlatin, origtemp))
-                        addparam(obj.t, latinparam, newlatin)
-                    elif obj.param[0] == "inline":
-                        _, foreign_param, foreign_mod, latin_mod, inline_mod = obj.param
-                        origtemp = make_orig_template(foreign_param, getp(foreign_param))
-                        p.msg("In %s, replacing <%s:%s> with %s" % (origtemp, latin_mod, latin, newlatin))
-                        notes.append("replace <%s:%s> with %s in %s" % (latin_mod, latin, newlatin, origtemp))
-                        inline_mod.set_modifier(latin_mod, newlatin)
-                        addparam(obj.t, foreign_param, inline_mod.reconstruct_param())
+                    match obj.param:
+                        case ("separate" | "separate-title", foreignparam, latinparam):
+                            origtemp = make_orig_template(foreignparam, foreign)
+                            p.msg("In %s, replacing %s=%s with %s" % (origtemp, latinparam, latin, newlatin))
+                            notes.append("replace %s=%s with %s in %s" % (latinparam, latin, newlatin, origtemp))
+                            addparam(obj.t, latinparam, newlatin)
+                        case ("inline", foreign_param, foreign_mod, latin_mod, inline_mod):
+                            origtemp = make_orig_template(foreign_param, getp(foreign_param))
+                            p.msg("In %s, replacing <%s:%s> with %s" % (origtemp, latin_mod, latin, newlatin))
+                            notes.append("replace <%s:%s> with %s in %s" % (latin_mod, latin, newlatin, origtemp))
+                            inline_mod.set_modifier(latin_mod, newlatin)
+                            addparam(obj.t, foreign_param, inline_mod.reconstruct_param())
+                        case _:
+                            p.msg("WARNING: Unrecognized obj.param structure: %s" % obj.param)
                     return notes
-            return False
+            return None
 
         newtext, actions = blib.process_one_page_links(
-            p.index, p.title, p.text, ["fa", "fa-cls", "fa-ira", "prs"], process_param, templates_seen, templates_changed
+            p, ["fa", "fa-cls", "fa-ira", "prs"], process_param, templates_seen, templates_changed
         )
         if args.overall_comment:
             overall_comment = "%s: %s" % (args.overall_comment, "; ".join(blib.group_notes(actions)))
@@ -108,18 +106,18 @@ def process_text_on_page(p):
 
             foreign = None
             latin = None
-            if obj.param[0] == "separate":
-                _, foreign, latin = obj.param
-                foreign = getp(foreign)
-                latin = getp(latin)
-            elif obj.param[0] == "separate-p.title":
-                _, foreign_dest, latin = obj.param
-                foreign = p.title
-                latin = getp(latin)
-            elif obj.param[0] == "inline":
-                _, foreign_param, foreign_mod, latin_mod, inline_mod = obj.param
-                foreign = inline_mod.mainval if foreign_mod is None else inline_mod.get_modifier(foreign_mod)
-                latin = inline_mod.get_modifier(latin_mod)
+            match obj.param:
+                case ("separate", foreign, latin):
+                    foreign = getp(foreign)
+                    latin = getp(latin)
+                case ("separate-title", foreign_dest, latin):
+                    foreign = p.title
+                    latin = getp(latin)
+                case ("inline", foreign_param, foreign_mod, latin_mod, inline_mod):
+                    foreign = inline_mod.mainval if foreign_mod is None else inline_mod.get_modifier(foreign_mod)
+                    latin = inline_mod.get_modifier(latin_mod)
+                case _:
+                    p.msg("WARNING: Unrecognized obj.param structure: %s" % obj.param)
             obj.addl_params["no_vocalize"] = args.no_vocalize
             if not foreign or not latin or latin in ["-", "?"]:
                 p.msg("Skipped: foreign=%s, latin=%s" % (foreign, latin))
@@ -134,13 +132,11 @@ def process_text_on_page(p):
                     test(obj, foreign, latin)
 
         return blib.process_one_page_links(
-            p.index, p.title, p.text, ["fa"], process_param, templates_seen, templates_changed
+            p, ["fa"], process_param, templates_seen, templates_changed
         )
     else:
         return canon_one_page_links(
-            p.title,
-            p.index,
-            p.text,
+            p,
             "fa",
             "Persian",
             "fa-Arab",
@@ -151,19 +147,7 @@ def process_text_on_page(p):
         )
 
 
-if args.direcfile:
-    for lineno, line in blib.iter_items_from_file(args.direcfile, start, end):
-        def linemsg(text):
-            msg("Line %s: %s" % (lineno, text))
-
-        m = re.search("^Page ([0-9]+) (.*?): (.*)$", line)
-        if not m:
-            linemsg("WARNING: Unrecognized line: %s" % line)
-        else:
-            index, pagetitle, text = m.groups()
-            process_text_on_page(blib.ProcessPageParams(args, index, pagetitle, text))
-else:
-    blib.do_pagefile_cats_refs(args, start, end, process_text_on_page, skip_ignorable_pages=True)
+blib.do_pagefile_cats_refs(args, start, end, process_text_on_page, skip_ignorable_pages=True)
 # If in --test mode, we need to use the num_succeeded/num_failed from fa_translit as the ones in canon_foreign aren't
 # set.
 if args.test:
