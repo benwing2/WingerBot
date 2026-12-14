@@ -133,7 +133,7 @@ def process_text_on_page(p):
                                 )
                             continue
                         inlinemod.set_modifier("id", id)
-                        new_affix = inlinemod.reconstruct_param()
+                        new_affix = inlinemod.rebuild()
                         pagemsg(
                             "Replacing %s=%s with %s=%s in %s%s"
                             % (affix_index + 2, affix, affix_index + 2, new_affix, str(t), etymsec_text)
