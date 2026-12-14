@@ -418,8 +418,8 @@ Page 860 Björgvin: For {{IPA|is|/ˈpjœrk.vɪn/}}, no single-hyphen divisions m
 Page 860 Björgvin: Minimum Levenshtein distance = 1 for division Björg-vin (expected = ˈpjœrkˌvɪn, generated = ˈpjœrk.vɪːn->ˈpjœrkˌvɪːn): <begin> * {{is-IPA|[-vi]}} <end>
 Page 861 Björk: Expected pronunciation pjœr̥k->ˈpjœr̥k same as generated pronun with respelling +: <begin> * {{is-IPA}} <end>
 Page 862 björk: Expected pronunciation pjœr̥k->ˈpjœr̥k same as generated pronun with respelling +: <begin> * {{is-IPA}} <end>
-Page 863 björn: Expected pronunciation pjœ(r)t⁽ʰ⁾n->ˈpjœ(r)t⁽ʰ⁾n differs from generated pronun ˈpjœrtn̥ at position 4 with respelling +: <begin> * {{is-IPA}} <end>
-Page 864 Björn: Expected pronunciation pjœ(r)t⁽ʰ⁾n->ˈpjœ(r)t⁽ʰ⁾n differs from generated pronun ˈpjœrtn̥ at position 4 with respelling +: <begin> * {{is-IPA}} <end>
+Page 863 björn: Expected pronunciation pjœ(r)t⁽ʰ⁾n->ˈpjœ(r)t⁽ʰ⁾n differs from generated pronun ˈpjœrtn̥ at position 4 with respelling +: <begin> * {{is-IPA|[(r)n]}} <end>
+Page 864 Björn: Expected pronunciation pjœ(r)t⁽ʰ⁾n->ˈpjœ(r)t⁽ʰ⁾n differs from generated pronun ˈpjœrtn̥ at position 4 with respelling +: <begin> * {{is-IPA|[(r)n]}} <end>
 Page 865 Björt: Expected pronunciation ˈpjœr̥t same as generated pronun with respelling +: <begin> * {{is-IPA}} <end>
 Page 866 blað: Expected pronunciation plaːð->ˈplaːð same as generated pronun with respelling +: <begin> * {{is-IPA}} <end>
 Page 867 blaðamaður: Expected pronunciation ˈplaːðaˌmaːðʏr same as generated pronun with respelling blaða-maður: <begin> * {{is-IPA|[-ma]}} <end>
@@ -931,7 +931,7 @@ Page 1314 böllóttur: Expected pronunciation ˈpœtlouhtʏr same as generated p
 Page 1315 böllur: Expected pronunciation ˈpœtlʏr same as generated pronun with respelling +: <begin> * {{is-IPA}} <end>
 Page 1316 bölvun: Expected pronunciation ˈpœlvʏn same as generated pronun with respelling +: <begin> * {{is-IPA}} <end>
 Page 1317 börkur: Expected pronunciation ˈpœr̥kʏr same as generated pronun with respelling +: <begin> * {{is-IPA}} <end>
-Page 1318 börn: Expected pronunciation pœ(r)t⁽ʰ⁾n->ˈpœ(r)t⁽ʰ⁾n differs from generated pronun ˈpœrtn̥ at position 3 with respelling +: <begin> * {{is-IPA}} <end>
+Page 1318 börn: Expected pronunciation pœ(r)t⁽ʰ⁾n->ˈpœ(r)t⁽ʰ⁾n differs from generated pronun ˈpœrtn̥ at position 3 with respelling +: <begin> * {{is-IPA|[(r)n]}} <end>
 Page 1319 börur: Expected pronunciation ˈpœːrʏr same as generated pronun with respelling +: <begin> * {{is-IPA}} <end>
 Page 1320 bötnun: Expected pronunciation ˈpœhtnʏn same as generated pronun with respelling +: <begin> * {{is-IPA}} <end>
 Page 1321 C-dúr: Expected pronunciation ˈsjɛːtuːr differs from generated pronun ˈc.tuːr->ˈcˌtuːr at position 1 with respelling +: <begin> * {{is-IPA|Sé-dúr}} <end>
@@ -1667,7 +1667,7 @@ Page 1932 Erlendína: For {{IPA|is|/ˈɛrlɛnt(ˌ)iːna/}}, no single-hyphen div
 Page 1932 Erlendína: Minimum Levenshtein distance = 3 for division Erlend-ína (expected = ˈɛrlɛnt(ˌ)iːna, generated = ˈɛrtlɛntˌiːna): <begin> * {{is-IPA|[-ín]}} <end>
 Page 1933 erlendur: Expected pronunciation ˈɛrˌlɛntʏr same as generated pronun with respelling er-lendur: <begin> * {{is-IPA|[-le]}} <end>
 Page 1935 ermi: Expected pronunciation ˈɛrmɪ same as generated pronun with respelling +: <begin> * {{is-IPA}} <end>
-Page 1936 ern: Expected pronunciation ɛ(r)t⁽ʰ⁾n->ˈɛ(r)t⁽ʰ⁾n differs from generated pronun ˈɛrtn̥ at position 2 with respelling +: <begin> * {{is-IPA}} <end>
+Page 1936 ern: Expected pronunciation ɛ(r)t⁽ʰ⁾n->ˈɛ(r)t⁽ʰ⁾n differs from generated pronun ˈɛrtn̥ at position 2 with respelling +: <begin> * {{is-IPA|[(r)n]}} <end>
 Page 1937 Ernir: Expected pronunciation ˈɛrtnɪr same as generated pronun with respelling +: <begin> * {{is-IPA}} <end>
 Page 1938 err: Expected pronunciation ɛrː->ˈɛrː same as generated pronun with respelling +: <begin> * {{is-IPA}} <end>
 Page 1940 erta: Expected pronunciation ˈɛr̥ta same as generated pronun with respelling +: <begin> * {{is-IPA}} <end>
@@ -1854,7 +1854,7 @@ Page 2116 ferjumaður: Expected pronunciation ˈfɛrjʏˌmaːðʏr same as gener
 Page 2117 ferli: Expected pronunciation ˈfɛrtlɪ same as generated pronun with respelling +: <begin> * {{is-IPA}} <end>
 Page 2118 ferma: Expected pronunciation ˈfɛrma same as generated pronun with respelling +: <begin> * {{is-IPA}} <end>
 Page 2119 ferming: Expected pronunciation ˈfɛrmiŋk same as generated pronun with respelling +: <begin> * {{is-IPA}} <end>
-Page 2120 fern: Expected pronunciation fɛ(r)t⁽ʰ⁾n->ˈfɛ(r)t⁽ʰ⁾n differs from generated pronun ˈfɛrtn̥ at position 3 with respelling +: <begin> * {{is-IPA}} <end>
+Page 2120 fern: Expected pronunciation fɛ(r)t⁽ʰ⁾n->ˈfɛ(r)t⁽ʰ⁾n differs from generated pronun ˈfɛrtn̥ at position 3 with respelling +: <begin> * {{is-IPA|[(r)n]}} <end>
 Page 2121 ferna: Expected pronunciation ˈfɛrtna same as generated pronun with respelling +: <begin> * {{is-IPA}} <end>
 Page 2122 ferningur: Expected pronunciation ˈfɛrtniŋkʏr same as generated pronun with respelling +: <begin> * {{is-IPA}} <end>
 Page 2123 ferskja: Expected pronunciation ˈfɛr̥sca differs from generated pronun ˈfɛ(r̥)sca at position 3 with respelling +: <begin> * {{is-IPA}} <end>
@@ -2228,7 +2228,7 @@ Page 2421 formáli: Expected pronunciation ˈfɔrˌmauːlɪ same as generated pr
 Page 2422 formkaka: Two-letter abbreviation -ka in respelling form-kaka found multiple times in pagename, using three-letter abbreviation -kak
 Page 2422 formkaka: Expected pronunciation ˈfɔrmˌkʰaːka same as generated pronun with respelling form-kaka: <begin> * {{is-IPA|[-kak]}} <end>
 Page 2423 formæling: Expected pronunciation ˈfɔrˌmaiːliŋk same as generated pronun with respelling for-mæling: <begin> * {{is-IPA|[-mæ]}} <end>
-Page 2424 forn: Expected pronunciation fɔ(r)t⁽ʰ⁾n->ˈfɔ(r)t⁽ʰ⁾n differs from generated pronun ˈfɔrtn̥ at position 3 with respelling +: <begin> * {{is-IPA}} <end>
+Page 2424 forn: Expected pronunciation fɔ(r)t⁽ʰ⁾n->ˈfɔ(r)t⁽ʰ⁾n differs from generated pronun ˈfɔrtn̥ at position 3 with respelling +: <begin> * {{is-IPA|[(r)n]}} <end>
 Page 2425 fornafn: Expected pronunciation ˈfɔrnapn->ˈfɔrnapn̥ differs from generated pronun ˈfɔrtnapn̥ at position 4 with respelling +: <begin> * {{is-IPA}} <end>
 Page 2426 fornenska: Expected pronunciation ˈfɔrtnˌɛnska->ˈfɔrtn̥ˌɛnska same as generated pronun with respelling forn-enska: <begin> * {{is-IPA|[-en]}} <end>
 Page 2427 forneskja: Expected pronunciation ˈfɔrtnˌɛsca->ˈfɔrtn̥ˌɛsca same as generated pronun with respelling forn-eskja: <begin> * {{is-IPA|[-es]}} <end>
@@ -2294,7 +2294,7 @@ Page 2464 fólínsýra: Minimum Levenshtein distance = 1 for division fólín-s�
 Page 2465 fólk: Expected pronunciation foul̥k->ˈfoul̥k same as generated pronun with respelling +: <begin> * {{is-IPA}} <end>
 Page 2466 fónem: Expected pronunciation ˈfouːnɛːm differs from generated pronun ˈfouːnɛm at position 7 with respelling +: <begin> * {{is-IPA}} <end>
 Page 2467 fórinta: Expected pronunciation ˈfouːrɪn̥ta same as generated pronun with respelling +: <begin> * {{is-IPA}} <end>
-Page 2468 fórn: Expected pronunciation fou(r)t⁽ʰ⁾n->ˈfou(r)t⁽ʰ⁾n differs from generated pronun ˈfourtn̥ at position 4 with respelling +: <begin> * {{is-IPA}} <end>
+Page 2468 fórn: Expected pronunciation fou(r)t⁽ʰ⁾n->ˈfou(r)t⁽ʰ⁾n differs from generated pronun ˈfourtn̥ at position 4 with respelling +: <begin> * {{is-IPA|[(r)n]}} <end>
 Page 2469 fórna: Expected pronunciation ˈfourtna same as generated pronun with respelling +: <begin> * {{is-IPA}} <end>
 Page 2470 fórnarlamb: Expected pronunciation ˈfourtnarˌlamp same as generated pronun with respelling fórnar-lamb: <begin> * {{is-IPA|[-la]}} <end>
 Page 2471 fóstra: Expected pronunciation ˈfoustra same as generated pronun with respelling +: <begin> * {{is-IPA}} <end>
@@ -2669,7 +2669,7 @@ Page 2798 garðyrkjumaður: Expected pronunciation ˈkarðɪr̥cʏˌmaːðʏr sa
 Page 2799 garg: Expected pronunciation kark->ˈkark same as generated pronun with respelling +: <begin> * {{is-IPA}} <end>
 Page 2800 gargönd: Expected pronunciation ˈkarkˌœnt same as generated pronun with respelling garg-önd: <begin> * {{is-IPA|[-ön]}} <end>
 Page 2801 garmur: Expected pronunciation ˈkarmʏr same as generated pronun with respelling +: <begin> * {{is-IPA}} <end>
-Page 2802 garn: Expected pronunciation ka(r)t⁽ʰ⁾n->ˈka(r)t⁽ʰ⁾n differs from generated pronun ˈkartn̥ at position 3 with respelling +: <begin> * {{is-IPA}} <end>
+Page 2802 garn: Expected pronunciation ka(r)t⁽ʰ⁾n->ˈka(r)t⁽ʰ⁾n differs from generated pronun ˈkartn̥ at position 3 with respelling +: <begin> * {{is-IPA|[(r)n]}} <end>
 Page 2803 garpur: Expected pronunciation ˈkar̥pʏr same as generated pronun with respelling +: <begin> * {{is-IPA}} <end>
 Page 2804 gas: Expected pronunciation kaːs->ˈkaːs same as generated pronun with respelling +: <begin> * {{is-IPA}} <end>
 Page 2805 gashylki: Expected pronunciation ˈkaːsˌhɪl̥cɪ same as generated pronun with respelling gas-hylki: <begin> * {{is-IPA|[-hy]}} <end>
@@ -2850,7 +2850,7 @@ Page 2972 gjall: Expected pronunciation catl->ˈcatl̥ same as generated pronun 
 Page 2973 gjalla: Expected pronunciation ˈcatla same as generated pronun with respelling +: <begin> * {{is-IPA}} <end>
 Page 2974 gjamm: Expected pronunciation camː->ˈcam(ː) same as generated pronun with respelling +: <begin> * {{is-IPA}} <end>
 Page 2975 gjamma: Expected pronunciation ˈcamːa same as generated pronun with respelling +: <begin> * {{is-IPA}} <end>
-Page 2976 gjarn: Expected pronunciation ca(r)t⁽ʰ⁾n->ˈca(r)t⁽ʰ⁾n differs from generated pronun ˈcartn̥ at position 3 with respelling +: <begin> * {{is-IPA}} <end>
+Page 2976 gjarn: Expected pronunciation ca(r)t⁽ʰ⁾n->ˈca(r)t⁽ʰ⁾n differs from generated pronun ˈcartn̥ at position 3 with respelling +: <begin> * {{is-IPA|[(r)n]}} <end>
 Page 2977 gjarna: Expected pronunciation ˈcartna same as generated pronun with respelling +: <begin> * {{is-IPA}} <end>
 Page 2978 gjá: Expected pronunciation cauː->ˈcauː same as generated pronun with respelling +: <begin> * {{is-IPA}} <end>
 Page 2979 gjóður: Expected pronunciation ˈcouːðʏr same as generated pronun with respelling +: <begin> * {{is-IPA}} <end>
@@ -3260,7 +3260,7 @@ Page 3328 göng: Expected pronunciation køyŋk->ˈkœiŋk same as generated pro
 Page 3329 gönguferð: Expected pronunciation ˈkøyŋkʏˌfɛrð->ˈkœiŋkʏˌfɛrð same as generated pronun with respelling göngu-ferð: <begin> * {{is-IPA|[-fe]}} <end>
 Page 3330 gönguleið: Expected pronunciation ˈkøyŋkʏˌleiːð->ˈkœiŋkʏˌleiːð same as generated pronun with respelling göngu-leið: <begin> * {{is-IPA|[-le]}} <end>
 Page 3331 göngutúr: Expected pronunciation ˈkøyŋkʏˌtʰuːr->ˈkœiŋkʏˌtʰuːr same as generated pronun with respelling göngu-túr: <begin> * {{is-IPA|[-tú]}} <end>
-Page 3332 görn: Expected pronunciation kœ(r)t⁽ʰ⁾n->ˈkœ(r)t⁽ʰ⁾n differs from generated pronun ˈkœrtn̥ at position 3 with respelling +: <begin> * {{is-IPA}} <end>
+Page 3332 görn: Expected pronunciation kœ(r)t⁽ʰ⁾n->ˈkœ(r)t⁽ʰ⁾n differs from generated pronun ˈkœrtn̥ at position 3 with respelling +: <begin> * {{is-IPA|[(r)n]}} <end>
 Page 3333 götun: Expected pronunciation ˈkœːtʏn same as generated pronun with respelling +: <begin> * {{is-IPA}} <end>
 Page 3335 ha: Expected pronunciation haː->ˈhaː same as generated pronun with respelling +: <begin> * {{is-IPA}} <end>
 Page 3336 Haarde: Expected pronunciation ˈhɔrtɛ(ː)->ˈhɔrtɛ differs from generated pronun ˈhaːartɛ at position 2 with respelling +: <begin> * {{is-IPA|Horde}} <end>
