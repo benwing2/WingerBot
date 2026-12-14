@@ -14,10 +14,12 @@ this module.) [[Module:quote]] is also called by [[Module:RQ]] (which powers {{t
 and quote, and in turn calls this module to display the quote.
 ]==]
 local debug_track_module = "Module:debug/track"
+local decorations_module = "Module:decorations"
 local links_module = "Module:links"
 local scripts_module = "Module:scripts"
 local script_utilities_module = "Module:script utilities"
 local string_utilities_module = "Module:string utilities"
+local utilities_module = "Module:utilities"
 local uxquote_data_module = "Module:uxquote/data"
 
 local m_str_utils = require(string_utilities_module)
@@ -43,7 +45,7 @@ local MAX_INLINE_WIDTH = 100 -- In characters. HACK! FIXME! Do this a better way
 -- List of scripts whose characters are double-width/full-width.
 local double_width_scripts = {"Hani", "Hrkt", "Hang"}
 
--- microformat2 classes, see https://phabricator.wikimedia.org/T138709
+-- microformat classes, see https://phabricator.wikimedia.org/T138709
 local css_classes = {
 	container_ux = 'h-usage-example',
 	container_quotation = 'h-quotation',
@@ -56,7 +58,8 @@ local css_classes = {
 --	transcription = 'e-transcription',
 	normalization = 'e-normalization',
 	literally = 'e-literally',
-	qualifier = 'e-qualifier',
+	-- FIXME: Currently we just use regular qualifier CSS. Maybe we should use e-qualifier.
+--	qualifier = 'e-qualifier',
 	source = 'e-source',
 	footer = 'e-footer'
 }
@@ -186,15 +189,17 @@ the following fields are recognized in `data` (all are optional except as marked
 * `title`: Title object of the current page (REQUIRED).
 * `q`: List of left qualifiers.
 * `qq`: List of right qualifiers.
-* `oldref`: String to display directly after any right qualifier, with no space. (FIXME: Should be converted into an actual
-	ref.)
+* `l`: List of left labels.
+* `ll`: List of right labels.
+* `refs`: List of references of the form accepted by [[Module:references]].
+* `addl`: Additional text to append to the end, similar to the {{para|addl}} parameter of form-of templates.
+  See [[Module:decorations]] for the exact formatting rules.
 * `nocat`: Overall `data.nocat` value.
 * `categories`: List to insert categories into (REQUIRED).
 * `example_type`: Either "quotation" (if `quote` specified) or "usage example" (otherwise) (REQUIRED).
 
 On output, return an object with four fields:
-* `formatted`: Formatted uxquote, including qualifiers attached to both sides and `oldref` attached to the right. Always
-	specified.
+* `formatted`: Formatted uxquote, including attached decorations (qualifiers, labels and references). Always present.
 * `tr`: Formatted transliteration; may be nil.
 * `ts`: Formatted transcription; may be nil.
 * `norm`: Formatted normalized version of uxquote; may be nil.
@@ -215,9 +220,12 @@ local function process_uxquote_text(data)
 	local normurlparam = data.normurlparam
 	local subst = data.subst
 	local quote = data.quote
-	local leftq = data.q
-	local rightq = data.qq
-	local oldref = data.oldref
+	local q = data.q
+	local qq = data.qq
+	local l = data.l
+	local ll = data.ll
+	local refs = data.refs
+	local addl = data.addl
 	local nocat = data.nocat
 	local categories = data.categories
 	local example_type = data.example_type
@@ -356,23 +364,24 @@ local function process_uxquote_text(data)
 		norm = norm .. format_url(normurl, normurlparam)
 	end
 
-	local result = {}
-
-	if leftq and #leftq > 0 then
-		table.insert(result, span(css_classes.qualifier, require("Module:qualifier").format_qualifier(leftq)) .. " ")
+	if q and q[1] or qq and qq[1] or l and l[1] or ll and ll[1] or refs and refs[1] then
+		text = require(decorations_module).format_decorations {
+			lang = lang,
+			text = text,
+			q = q,
+			qq = qq,
+			l = l,
+			ll = ll,
+			refs = refs,
+		}
 	end
-	table.insert(result, text)
-	if rightq and #rightq > 0 then
-		table.insert(result, " " .. span(css_classes.qualifier, require("Module:qualifier").format_qualifier(rightq)))
-	end
 
-	if oldref and oldref ~= "" then
-		track("ref")
-		table.insert(result, oldref)
+	if addl then
+		text = text .. require(decorations_module).format_addl_text(addl)
 	end
 
 	return {
-		formatted = table.concat(result),
+		formatted = text,
 		tr = tr,
 		ts = ts,
 		norm = norm
@@ -429,9 +438,11 @@ Takes a single object `data`, containining the following fields:
 	the substitution.)
 * `q`: If specified, a list of left qualifiers to display before the uxquote text.
 * `qq`: If specified, a list of right qualifiers to display after the uxquote text.
-* `qualifiers`: If specified, a list of right qualifiers to display after the uxquote text, for compatibility purposes.
-* `oldref`: Reference text to display directly after the right qualifiers. (FIXME: Instead, this should be actual
-	references.)
+* `l`: List of left labels.
+* `ll`: List of right labels.
+* `refs`: List of references of the form accepted by [[Module:references]].
+* `addl`: Additional text to append to the end, similar to the {{para|addl}} parameter of form-of templates.
+	See [[Module:decorations]] for the exact formatting rules.
 * `audio`: Name of the audio file containing the uxquote in spoken form.
 * `orig`: Original text, if the primary text of the uxquote is a translation.
 * `origlang`: The language object of the original text. Mandatory if original text given. May be an etymology language.
@@ -454,8 +465,12 @@ Takes a single object `data`, containining the following fields:
 	field above.
 * `origq`: If specified, a list of left qualifiers to display before the original text.
 * `origqq`: If specified, a list of right qualifiers to display after the original text.
-* `origoldref`: Reference text to display directly after the right qualifiers of the original text. (FIXME: Instead, this
-	should be actual references.)
+* `origl`: If specified, a list of left labels to display before the original text.
+* `origll`: If specified, a list of right labels to display after the original text.
+* `origrefs`: If specified, a list of references of the form accepted by [[Module:references]] to display directly
+	after the original text.
+* `origaddl`: Additional text to append to the end of the original text, similar to the {{para|addl}} parameter of
+	form-of templates. See [[Module:decorations]] for the exact formatting rules.
 * `source`: Source of the quotation, displayed in parens after the quotation text.
 * `footer`: Footer displaying miscellaneous information, shown after the quotation. (Typically this should be in a
 	small font.)
@@ -528,7 +543,10 @@ function export.format_uxquote(data)
 		title = title,
 		q = data.q,
 		qq = data.qq,
-		oldref = data.oldref,
+		l = data.l,
+		ll = data.ll,
+		refs = data.refs,
+		addl = data.addl,
 		nocat = data.nocat,
 		categories = categories,
 		example_type = example_type,
@@ -554,7 +572,10 @@ function export.format_uxquote(data)
 		title = title,
 		q = data.origq,
 		qq = data.origqq,
-		oldref = data.origoldref,
+		l = data.origl,
+		ll = data.origll,
+		refs = data.origrefs,
+		addl = data.origaddl,
 		nocat = data.nocat,
 		categories = categories,
 		example_type = example_type,
@@ -733,7 +754,7 @@ function export.format_uxquote(data)
 		class = class .. " " .. data.class
 	end
 	result = (is_inline and span or div)(class, result)
-	return result .. require("Module:utilities").format_categories(categories, lang, sortkey)
+	return result .. require(utilities_module).format_categories(categories, lang, sortkey)
 end
 
 return export
