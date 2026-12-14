@@ -48,13 +48,18 @@ def process_text_on_page(p, contents, prev_comment, origcontents):
                     blib.show_diff(supposed_cursectext, newsectext)
                     return False
                 langsec = sections_by_lang[lang]
-                cursectext = blib.normalize_text_for_save(sections[langsec])
+                cursectext = sections[langsec]
+                if not args.origfile_no_lang_header:
+                    cursectext = sections[langsec - 1] + cursectext
+                cursectext = blib.normalize_text_for_save(cursectext)
                 # If we're editing the last language of the page, there won't be a newline in the page text but there's always
                 # one in the find_regex content, so we have to add one to make the comparisons work. It won't matter if we add
                 # an extra newline at the end of the page because it will be stripped by MediaWiki.
                 if not cursectext.endswith("\n"):
                     cursectext += "\n"
                 if cursectext != supposed_cursectext:
+                    if args.verbose:
+                        p.msg("actual current text=<<%s>>; supposed current text=<<%s>>" % (cursectext, supposed_cursectext))
                     if cursectext == newsectext:
                         p.msg("%s section has already been changed to new text, not saving" % lang)
                     else:
@@ -64,6 +69,8 @@ def process_text_on_page(p, contents, prev_comment, origcontents):
                         )
                         blib.show_diff(supposed_cursectext, newsectext)
                     return False
+                if not args.origfile_no_lang_header:
+                    sections[langsec - 1] = ""
                 sections[langsec] = newsectext
                 return True
 
@@ -122,8 +129,10 @@ if __name__ == "__main__":
     parser = blib.create_argparser(
         "Push changes made to find_regex.py output files"
     )
-    parser.add_argument("--direcfile", help="File containing directives.")
-    parser.add_argument("--origfile", help="File containing unchanged directives.")
+    parser.add_argument("--direcfile", help="File containing new text of pages.")
+    parser.add_argument("--origfile", help="File containing original (unchanged) text of pages.")
+    parser.add_argument("--origfile-no-lang-header", help="Original text does not contain the language header in it.",
+        action="store_true")
     parser.add_argument("--comment", help="Comment to use (in addition to any existing comment).")
     parser.add_argument(
         "--comment-only-when-no-existing",
