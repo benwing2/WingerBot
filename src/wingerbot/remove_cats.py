@@ -117,7 +117,7 @@ def process_text_on_page(p):
 
 
 parser = blib.create_argparser("Remove categories based on a regex")
-parser.add_argument("--regex", required=True, help="Regex matching full category name to remove.")
+parser.add_argument("--regex", required=True, help="Regex matching full category name to remove. Anchored on both ends.")
 parser.add_argument("--comment", help="Comment fragment to add to comments indicating what is removed.")
 args = parser.parse_args()
 start, end = blib.parse_start_end(args.start, args.end)
