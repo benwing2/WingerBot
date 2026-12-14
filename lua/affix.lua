@@ -14,12 +14,15 @@ local utilities_module = "Module:utilities"
 export.affix_lang_data_module_prefix = "Module:affix/lang-data/"
 
 local ulen = m_str_utils.len
-local rfind = m_str_utils.find
-local rmatch = m_str_utils.match
+local ufind = m_str_utils.find
+local umatch = m_str_utils.match
 local pluralize = require(en_utilities_module).pluralize
 local singularize = require(en_utilities_module).singularize
 local u = m_str_utils.char
 local ucfirst = m_str_utils.ucfirst
+
+local concat = table.concat
+local insert = table.insert
 local unpack = unpack or table.unpack -- Lua 5.2 compatibility
 
 function export.affix_variants(canonical, variants)
@@ -409,14 +412,14 @@ local function process_etymology_type(typ, nocap, notext, has_parts)
 		local oftext = typdata.oftext or " of"
 
 		if not notext then
-			table.insert(text_sections, text)
+			insert(text_sections, text)
 			if has_parts then
-				table.insert(text_sections, oftext)
-				table.insert(text_sections, " ")
+				insert(text_sections, oftext)
+				insert(text_sections, " ")
 			end
 		end
 		if cat then
-			table.insert(categories, cat)
+			insert(categories, cat)
 		end
 	end
 
@@ -445,18 +448,29 @@ export.ipairs_with_gaps = ipairs_with_gaps
 
 
 --[==[
-Join formatted parts (in `parts_formatted`) together with any overall {{para|lit}} spec (in `lit`) plus categories,
-which are formatted by prepending the language name as found in `lang`. The value of an entry in `categories` can be
-either a string (which is formatted using `sort_key`) or a table of the form `{ {cat=<var>category</var>,
-sort_key=<var>sort_key</var>, sort_base=<var>sort_base</var>}`, specifying the sort key and sort base to use when
-formatting the category. If `nocat` is given, no categories are added; otherwise, `force_cat` causes categories to be
-added even on userspace pages.
+Join formatted parts together with any overall {{para|lit}} spec, overall left and/or right qualifiers and labels, and 
+categories. On input, `data` is a structure with the following fields:
+* `affixdata`: The affix data passed into an entry point such as `##show_affix()`; the code in this function examines
+  the `lang`, `lit`, `force_cat`, `nocat`, `sort_key`, `q`, `qq`, `l` and `ll` fields of this structure, which represent
+  overall values for these properties (as opposed to per-part values, which are found inside the list of per-part
+  objects in `parts`, which are not examined);
+* `parts_formatted`: List of formatted parts, each a string;
+* `separator_already_added`: If true, any separators have already been included in `parts_formatted`, so the values
+  should be concatenated with nothing in between; otherwise, the separator {" +&lrm; "} will be used, i.e. a `+` sign
+  surrounded by spaces along with a Unicode left-to-right character to ensure that the parts appear in left-to-right
+  order even if they contain right-to-left text;
+* `categories`: List of category strings or category objects; category strings are formatted using the `sort_key`
+  field in the affix data structure in `affixdata`, while category objects, which are of the form
+  `{ {cat=``category``, sort_key=``sort_key``, sort_base=``sort_base``}`, specify their own sort key and sort base;
+  if `affixdata.nocat` is given, no categories are added; otherwise, `affixdata.force_cat` or global variable
+  `debug_force_cat` causes categories to be added even on userspace pages.
 ]==]
 function export.join_formatted_parts(data)
 	local cattext
-	local lang = data.data.lang
-	local force_cat = data.data.force_cat or debug_force_cat
-	if data.data.nocat then
+	local affixdata = data.affixdata or data.data -- FIXME: remove support for `data.data`
+	local lang = affixdata.lang
+	local force_cat = affixdata.force_cat or debug_force_cat
+	if affixdata.nocat then
 		cattext = ""
 	else
 		for i, cat in ipairs(data.categories) do
@@ -465,17 +479,17 @@ function export.join_formatted_parts(data)
 					lang, cat.sort_key, cat.sort_base, force_cat)
 			else
 				data.categories[i] = require(utilities_module).format_categories(lang:getFullName() .. " " .. cat, lang,
-					data.data.sort_key, nil, force_cat)
+					affixdata.sort_key, nil, force_cat)
 			end
 		end
-		cattext = table.concat(data.categories)
+		cattext = concat(data.categories)
 	end
-	local result = table.concat(data.parts_formatted, not data.separator_already_added and " +&lrm; " or nil) ..
-		(data.data.lit and ", literally " .. m_links.mark(data.data.lit, "gloss") or "")
-	local q = data.data.q
-	local qq = data.data.qq
-	local l = data.data.l
-	local ll = data.data.ll
+	local result = concat(data.parts_formatted, not data.separator_already_added and " +&lrm; " or nil) ..
+		(affixdata.lit and ", literally " .. m_links.mark(affixdata.lit, "gloss") or "")
+	local q = affixdata.q
+	local qq = affixdata.qq
+	local l = affixdata.l
+	local ll = affixdata.ll
 	if q and q[1] or qq and qq[1] or l and l[1] or ll and ll[1] then
 		result = require(decorations_module).format_decorations {
 			lang = lang,
@@ -637,7 +651,7 @@ local function reconstruct_term_per_hyphens(term, affix_type, scode, thyph_re, n
 	if affix_type == "non-affix" then
 		return term
 	elseif affix_type == "circumfix" then
-		local before, before_hyphen, after_hyphen, after = rmatch(term, "^(.*)" .. thyph_re .. " " .. thyph_re
+		local before, before_hyphen, after_hyphen, after = umatch(term, "^(.*)" .. thyph_re .. " " .. thyph_re
 			.. "(.*)$")
 		if not before or ulen(term) <= 3 then
 			-- Unlike with other types of affixes, don't try to add hyphens in the middle of the term to convert it to
@@ -646,21 +660,21 @@ local function reconstruct_term_per_hyphens(term, affix_type, scode, thyph_re, n
 		end
 		return before .. get_hyphen(before_hyphen) .. " " .. get_hyphen(after_hyphen) .. after
 	elseif affix_type == "infix" or affix_type == "interfix" then
-		local before_hyphen, middle, after_hyphen = rmatch(term, "^" .. thyph_re .. "(.*)" .. thyph_re .. "$")
+		local before_hyphen, middle, after_hyphen = umatch(term, "^" .. thyph_re .. "(.*)" .. thyph_re .. "$")
 		if before_hyphen and ulen(term) <= 1 then
 			-- If the term is just a hyphen, return it.
 			return term
 		end
 		return get_hyphen(before_hyphen) .. (middle or term) .. get_hyphen(after_hyphen)
 	elseif affix_type == "prefix" then
-		local middle, after_hyphen = rmatch(term, "^(.*)" .. thyph_re .. "$")
+		local middle, after_hyphen = umatch(term, "^(.*)" .. thyph_re .. "$")
 		if middle and ulen(term) <= 1 then
 			-- If the term is just a hyphen, return it.
 			return term
 		end
 		return (middle or term) .. get_hyphen(after_hyphen)
 	elseif affix_type == "suffix" then
-		local before_hyphen, middle = rmatch(term, "^" .. thyph_re .. "(.*)$")
+		local before_hyphen, middle = umatch(term, "^" .. thyph_re .. "(.*)$")
 		if before_hyphen and ulen(term) <= 1 then
 			-- If the term is just a hyphen, return it.
 			return term
@@ -799,11 +813,11 @@ function export.parse_term_for_affixes(term, lang, sc, affix_type, do_affix_mapp
 	thyph = "([" .. thyph .. "])"
 
 	if not affix_type then
-		if rfind(term, thyph .. " " .. thyph) then
+		if ufind(term, thyph .. " " .. thyph) then
 			affix_type = "circumfix"
 		else
-			local has_beginning_hyphen = rfind(term, "^" .. thyph)
-			local has_ending_hyphen = rfind(term, thyph .. "$")
+			local has_beginning_hyphen = ufind(term, "^" .. thyph)
+			local has_ending_hyphen = ufind(term, thyph .. "$")
 			if has_beginning_hyphen and has_ending_hyphen then
 				affix_type = "interfix"
 			elseif has_ending_hyphen then
@@ -872,13 +886,69 @@ end
 
 
 -----------------------------------------------------------------------------------------
---                                     Main entry points                               --
+--                                  Categorization logic                               --
 -----------------------------------------------------------------------------------------
 
---[==[
+local function insert_category(categories, cat, sort_key, sort_base)
+	if sort_key or sort_base then
+		insert(categories, {cat = cat, sort_key = sort_key, sort_base = sort_base})
+	else
+		insert(categories, cat)
+	end
+end
+
+--[=[
+Insert a `*fixed with` category such as [[:Category:Welsh terms prefixed with gwe-]] into `categories`. The arguments
+are:
+* `categories`: List of category strings or objects to insert into.
+* `pos`: Part of speech in the category (which is often "terms" but may be something more specific).
+* `affix_type`: Affix type in the category (e.g. "prefix"); automatically has "ed" appended.
+* `link_term`: The term that appears in the category, e.g. "gwe-". If this is empty or missing, no category is inserted.
+* `part`: The part structure being processed. The `lang`, `part_lang`, `nocat` and `id` fields are fetched.
+* `sort_key`: The sort key for the specific category. If this or `sort_base` are non-nil, a category object is created
+  holding the specified sort key and/or base, and inserted; otherwise, a cateory string is inserted.
+* `sort_base`: The sort base for the specific category. See `sort_key` just above.
+]=]
+local function insert_affix_category(categories, pos, affix_type, link_term, part, sort_key, sort_base)
+	-- Don't add a category if the link term is empty or is in a different language, or if <nocat:1> was specified for
+	-- the part.
+	if ine(link_term) and not part.part_lang and not part.nocat then
+		local cat = pos .. " " .. affix_type .. "ed with " .. strip_diacritics_no_links(part.lang, link_term) ..
+			(part.id and " (" .. part.id .. ")" or "")
+		insert_category(categories, cat, sort_key, sort_base)
+	end
+end
+
+--[=[
+Generate the categories for a single part and insert into `categories`. The arguments are:
+* `categories` is the list to insert the categories into.
+* `data` is the overall affix data structure.
+* `part` is the per-part data structure.
+* `affix_type` is the type of affix (e.g. "prefix"), as appears in the `*fixed by` category.
+* `link_term` is the term that (prefix, suffix, etc.) mentioned in the `*fixed by` category.
+* `sort_key` and `sort_base` are the per-part sort keys and bases for categorization, or nil to use the overall
+  sort key.
+]=]
+local function generate_one_part_categories(categories, data, part, affix_type, link_term, sort_key, sort_base)
+	if data.nocat or part.nocat then
+		return
+	end
+
+	if part.pos and part.pos:find("patronym") then
+		insert_category(categories, "patronymics", sort_key, sort_base)
+	end
+
+	if data.pos ~= "terms" and part.pos and part.pos:find("diminutive") then
+		insert_category(categories, "diminutive " .. data.pos, sort_key, sort_base)
+	end
+
+	insert_affix_category(categories, data.pos, affix_type, link_term, part, sort_key, sort_base)
+end
+
+--[=[
 Core categorization logic for affixes. This is shared between show_affix(), show_compound_like() and
 get_affix_categories_only(). Returns the categories array and other metadata needed for formatting.
-]==]
+]=]
 local function generate_affix_categories(data)
 	data.pos = data.pos or default_pos
 	data.pos = pluralize_pos(data.pos)
@@ -933,29 +1003,15 @@ local function generate_affix_categories(data)
 						part_sort_base = strip_diacritics_no_links(part2.lang, part_sort_base)
 					end
 				end
-	
-				if part.pos and rfind(part.pos, "patronym") then
-					table.insert(categories, {cat = "patronymics", sort_key = part_sort, sort_base = part_sort_base})
-				end
-	
-				if data.pos ~= "terms" and part.pos and rfind(part.pos, "diminutive") then
-					table.insert(categories, {cat = "diminutive " .. data.pos, sort_key = part_sort,
-						sort_base = part_sort_base})
-				end
-	
-				-- Don't add a '*fixed with' category if the link term is empty or is in a different language.
-				if ine(part.affix_link_term) and not part.part_lang then
-					table.insert(categories, {cat = data.pos .. " " .. affix_type .. "ed with " ..
-						strip_diacritics_no_links(part.lang, part.affix_link_term) ..
-							(part.id and " (" .. part.id .. ")" or ""),
-						sort_key = part_sort, sort_base = part_sort_base})
-				end
+
+				generate_one_part_categories(categories, data, part, affix_type, part.affix_link_term, part_sort,
+					part_sort_base)
 			else
 				whole_words = whole_words + 1
 	
 				if whole_words == 2 then
 					is_affix_or_compound = true
-					table.insert(categories, "compound " .. data.pos)
+					insert(categories, "compound " .. data.pos)
 				end
 			end
 		end
@@ -968,6 +1024,10 @@ local function generate_affix_categories(data)
 
 	return text_sections, categories, borrowing_type
 end
+
+-----------------------------------------------------------------------------------------
+--                                     Main entry points                               --
+-----------------------------------------------------------------------------------------
 
 --[==[
 Implementation of {{tl|affix}} and {{tl|surface analysis}}. `data` contains all the information describing the affixes to
@@ -1003,7 +1063,7 @@ function export.show_affix(data)
 	local parts_formatted = {}
 	for i, part in ipairs_with_gaps(data.parts) do
 		-- Make a link for the part
-		table.insert(parts_formatted, export.link_term(part, data, "include_separator"))
+		insert(parts_formatted, export.link_term(part, data, "include_separator"))
 	end
 
 	if data.surface_analysis then
@@ -1011,12 +1071,12 @@ function export.show_affix(data)
 		if not data.nocap then
 			text = ucfirst(text)
 		end
-		table.insert(text_sections, 1, text)
+		insert(text_sections, 1, text)
 	end
 
-	table.insert(text_sections, export.join_formatted_parts { data = data, parts_formatted = parts_formatted,
+	insert(text_sections, export.join_formatted_parts { affixdata = data, parts_formatted = parts_formatted,
 		categories = categories, separator_already_added = true })
-	return table.concat(text_sections)
+	return concat(text_sections)
 end
 
 --[==[
@@ -1061,7 +1121,7 @@ function export.show_compound(data)
 	data.borrowing_type = borrowing_type
 
 	local parts_formatted = {}
-	table.insert(categories, "compound " .. data.pos)
+	insert(categories, "compound " .. data.pos)
 
 	-- Make links out of all the parts
 	local whole_words = 0
@@ -1076,15 +1136,16 @@ function export.show_compound(data)
 		-- like an affix and display as specified in the template (but pay attention to the detected affix type for
 		-- certain tracking purposes).
 		if affix_type == "interfix" or (part.type and part.type ~= "non-affix") then
-			-- If link_term is an empty string, either a bare ^ was specified or an empty term was used along with
-			-- inline modifiers. The intention in either case is not to link the term. Don't add a '*fixed with'
-			-- category in this case, or if the term is in a different language.
+			-- Add a `*fixed with` category. However, if link_term is an empty string, either a bare ^ was specified or
+			-- an empty term was used along with inline modifiers. The intention in either case is not to link the term.
+			-- Don't add a category in this case, or if the term is in a different language (or if overall nocat=1 was
+			-- given, or part-specific <nocat:1>).
+			if not data.nocat then
+				-- FIXME, should we be specifying a sort base here?
+				insert_affix_category(categories, data.pos, affix_type, link_term, part, part.sort or data.sort_key)
+			end
 			-- If part.alt would be the same as part.term, make it nil, so that it isn't erroneously tracked as being
 			-- redundant alt text.
-			if link_term and link_term ~= "" and not part.part_lang then
-				table.insert(categories, {cat = data.pos .. " " .. affix_type .. "ed with " ..
-					strip_diacritics_no_links(part.lang, link_term), sort_key = part.sort or data.sort_key})
-			end
 			part.term = link_term ~= "" and link_term or nil
 			part.alt = part.alt or (display_term ~= link_term and display_term) or nil
 		else
@@ -1100,7 +1161,7 @@ function export.show_compound(data)
 				whole_words = whole_words + 1
 			end
 		end
-		table.insert(parts_formatted, export.link_term(part, data, "include_separator"))
+		insert(parts_formatted, export.link_term(part, data, "include_separator"))
 	end
 
 	if whole_words == 1 then
@@ -1109,9 +1170,9 @@ function export.show_compound(data)
 		track("looks like confix")
 	end
 
-	table.insert(text_sections, export.join_formatted_parts { data = data, parts_formatted = parts_formatted,
+	insert(text_sections, export.join_formatted_parts { affixdata = data, parts_formatted = parts_formatted,
 		categories = categories, separator_already_added = true })
-	return table.concat(text_sections)
+	return concat(text_sections)
 end
 
 
@@ -1125,26 +1186,26 @@ function export.show_compound_like(data)
 	local text_sections, categories, _ = generate_affix_categories(data)
 
 	if data.cat then
-		table.insert(categories, data.cat)
+		insert(categories, data.cat)
 	end
 
 	-- Process each part for display
 	local parts_formatted = {}
 	for i, part in ipairs_with_gaps(data.parts) do
 		-- Make a link for the part
-		table.insert(parts_formatted, export.link_term(part, data, "include_separator"))
+		insert(parts_formatted, export.link_term(part, data, "include_separator"))
 	end
 
 	if #data.parts > 0 and data.oftext then
-		table.insert(text_sections, 1, " " .. data.oftext .. " ")
+		insert(text_sections, 1, " " .. data.oftext .. " ")
 	end
 	if data.text then
-		table.insert(text_sections, 1, data.text)
+		insert(text_sections, 1, data.text)
 	end
 
-	table.insert(text_sections, export.join_formatted_parts { data = data, parts_formatted = parts_formatted,
+	insert(text_sections, export.join_formatted_parts { affixdata = data, parts_formatted = parts_formatted,
 		categories = categories, separator_already_added = true })
-	return table.concat(text_sections)
+	return concat(text_sections)
 end
 
 
@@ -1205,71 +1266,6 @@ local function track_wrong_affix_type(template, part, expected_affix_type)
 end
 
 
-local function insert_affix_category(categories, pos, affix_type, part, sort_key, sort_base)
-	-- Don't add a '*fixed with' category if the link term is empty or is in a different language.
-	if part.term and not part.part_lang then
-		local cat = pos .. " " .. affix_type .. "ed with " .. strip_diacritics_no_links(part.lang, part.term) ..
-			(part.id and " (" .. part.id .. ")" or "")
-		if sort_key or sort_base then
-			table.insert(categories, {cat = cat, sort_key = sort_key, sort_base = sort_base})
-		else
-			table.insert(categories, cat)
-		end
-	end
-end
-
-
---[==[
-Implementation of {{tl|circumfix}}.
-
-'''WARNING''': This destructively modifies both `data` and `.prefix`, `.base` and `.suffix`.
-]==]
-function export.show_circumfix(data)
-	data.pos = data.pos or default_pos
-	data.pos = pluralize_pos(data.pos)
-
-	canonicalize_part(data.base, data.lang, data.sc)
-	-- Hyphenate the affixes and apply any affix mappings.
-	make_part_into_affix(data.prefix, data.lang, data.sc, "prefix")
-	make_part_into_affix(data.suffix, data.lang, data.sc, "suffix")
-
-	track_wrong_affix_type("circumfix", data.prefix, "prefix")
-	track_wrong_affix_type("circumfix", data.base, nil)
-	track_wrong_affix_type("circumfix", data.suffix, "suffix")
-
-	-- Create circumfix term.
-	local circumfix = nil
-
-	if data.prefix.term and data.suffix.term then
-		circumfix = data.prefix.term .. " " .. data.suffix.term
-		data.prefix.alt = data.prefix.alt or data.prefix.term
-		data.suffix.alt = data.suffix.alt or data.suffix.term
-		data.prefix.term = circumfix
-		data.suffix.term = circumfix
-	end
-
-	-- Make links out of all the parts.
-	local parts_formatted = {}
-	local categories = {}
-	local sort_base
-	if data.base.term then
-		sort_base = strip_diacritics_no_links(data.base.lang, data.base.term)
-	end
-
-	table.insert(parts_formatted, export.link_term(data.prefix, data))
-	table.insert(parts_formatted, export.link_term(data.base, data))
-	table.insert(parts_formatted, export.link_term(data.suffix, data))
-
-	-- Insert the categories, but don't add a '*fixed with' category if the link term is in a different language.
-	if not data.prefix.part_lang then
-		table.insert(categories, {cat=data.pos .. " circumfixed with " .. strip_diacritics_no_links(data.prefix.lang,
-			circumfix), sort_key=data.sort_key, sort_base=sort_base})
-	end
-
-	return export.join_formatted_parts { data = data, parts_formatted = parts_formatted, categories = categories }
-end
-
-
 --[==[
 Implementation of {{tl|confix}}.
 
@@ -1300,18 +1296,19 @@ function export.show_confix(data)
 	-- Insert the categories and parts.
 	local categories = {}
 
-	table.insert(parts_formatted, export.link_term(data.prefix, data))
-	insert_affix_category(categories, data.pos, "prefix", data.prefix, data.sort_key, prefix_sort_base)
+	insert(parts_formatted, export.link_term(data.prefix, data))
+	insert_affix_category(categories, data.pos, "prefix", data.prefix.term, data.prefix, data.sort_key,
+		prefix_sort_base)
 
 	if data.base then
-		table.insert(parts_formatted, export.link_term(data.base, data))
+		insert(parts_formatted, export.link_term(data.base, data))
 	end
 
-	table.insert(parts_formatted, export.link_term(data.suffix, data))
+	insert(parts_formatted, export.link_term(data.suffix, data))
 	-- FIXME, should we be specifying a sort base here?
-	insert_affix_category(categories, data.pos, "suffix", data.suffix)
+	insert_affix_category(categories, data.pos, "suffix", data.suffix.term, data.suffix)
 
-	return export.join_formatted_parts { data = data, parts_formatted = parts_formatted, categories = categories }
+	return export.join_formatted_parts { affixdata = data, parts_formatted = parts_formatted, categories = categories }
 end
 
 
@@ -1335,14 +1332,14 @@ function export.show_infix(data)
 	local parts_formatted = {}
 	local categories = {}
 
-	table.insert(parts_formatted, export.link_term(data.base, data))
-	table.insert(parts_formatted, export.link_term(data.infix, data))
+	insert(parts_formatted, export.link_term(data.base, data))
+	insert(parts_formatted, export.link_term(data.infix, data))
 
 	-- Insert the categories.
 	-- FIXME, should we be specifying a sort base here?
-	insert_affix_category(categories, data.pos, "infix", data.infix)
+	insert_affix_category(categories, data.pos, "infix", data.infix.term, data.infix)
 
-	return export.join_formatted_parts { data = data, parts_formatted = parts_formatted, categories = categories }
+	return export.join_formatted_parts { affixdata = data, parts_formatted = parts_formatted, categories = categories }
 end
 
 
@@ -1385,17 +1382,18 @@ function export.show_prefix(data)
 	end
 
 	for i, prefix in ipairs(data.prefixes) do
-		table.insert(parts_formatted, export.link_term(prefix, data))
-		insert_affix_category(categories, data.pos, "prefix", prefix, data.sort_key, i == 1 and first_sort_base or nil)
+		insert(parts_formatted, export.link_term(prefix, data))
+		generate_one_part_categories(categories, data, prefix, "prefix", prefix.term, data.sort_key,
+			i == 1 and first_sort_base or nil)
 	end
 
 	if data.base then
-		table.insert(parts_formatted, export.link_term(data.base, data))
+		insert(parts_formatted, export.link_term(data.base, data))
 	else
-		table.insert(parts_formatted, "")
+		insert(parts_formatted, "")
 	end
 
-	return export.join_formatted_parts { data = data, parts_formatted = parts_formatted, categories = categories }
+	return export.join_formatted_parts { affixdata = data, parts_formatted = parts_formatted, categories = categories }
 end
 
 
@@ -1425,26 +1423,22 @@ function export.show_suffix(data)
 	local parts_formatted = {}
 
 	if data.base then
-		table.insert(parts_formatted, export.link_term(data.base, data))
+		insert(parts_formatted, export.link_term(data.base, data))
 	else
-		table.insert(parts_formatted, "")
+		insert(parts_formatted, "")
 	end
 
 	for i, suffix in ipairs(data.suffixes) do
-		table.insert(parts_formatted, export.link_term(suffix, data))
+		insert(parts_formatted, export.link_term(suffix, data))
 	end
 
 	-- Insert the categories.
 	for i, suffix in ipairs(data.suffixes) do
 		-- FIXME, should we be specifying a sort base here?
-		insert_affix_category(categories, data.pos, "suffix", suffix)
-
-		if suffix.pos and rfind(suffix.pos, "patronym") then
-			table.insert(categories, "patronymics")
-		end
+		generate_one_part_categories(categories, data, suffix, "suffix", suffix.term)
 	end
 
-	return export.join_formatted_parts { data = data, parts_formatted = parts_formatted, categories = categories }
+	return export.join_formatted_parts { affixdata = data, parts_formatted = parts_formatted, categories = categories }
 end
 
 return export
