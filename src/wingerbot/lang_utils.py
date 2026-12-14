@@ -8,7 +8,6 @@ from typing import Any
 from dataclasses import dataclass
 
 from wingerbot.blib import site, msg
-from wingerbot.slavic.russian import rulib
 
 type PropertyDict = dict[str, Any]
 type PropertyDictList = list[PropertyDict]
@@ -892,6 +891,10 @@ def ie_remove_accents(text):
         "NFC", unicodedata.normalize("NFD", text).replace(ACUTE, "").replace(GRAVE, "").replace(CFLEX, "")
     )
 
+def ru_remove_accents(text):
+    from wingerbot.slavic.russian import rulib
+    return rulib.remove_accents(text)
+
 
 latin_charset = "\\- '’.,0-9A-Za-z¡-\u036fḀ-ỿ"
 cyrillic_charset = "Ѐ-џҊ-ԧꚀ-ꚗ"
@@ -1015,7 +1018,7 @@ language_codes_to_properties: dict[str, tuple[str, Callable[[str], str], str, st
     "qu": ("Quechua", lambda x: x, latin_charset, "latin"),
     "rm": ("Romansch", lambda x: x, latin_charset, "latin"),
     "ro": ("Romanian", lambda x: x, latin_charset, "latin"),
-    "ru": ("Russian", rulib.remove_accents, cyrillic_charset, False),
+    "ru": ("Russian", ru_remove_accents, cyrillic_charset, False),
     "rup": ("Aromanian", lambda x: x, latin_charset, "latin"),
     "sh": ("Serbo-Croatian", sh_remove_accents, latin_charset + cyrillic_charset, "latin"),
     "si": ("Sinhalese", lambda x: x, sinhalese_charset, True),
