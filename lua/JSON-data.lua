@@ -164,7 +164,7 @@ function export.export_scripts()
 	
 	for key, value in pairs(data) do
 		items[#items + 1] = export_str(key) .. ':' .. export_object(value, {
-			canonicalName = false,
+			canonicalName = true,
 			characters = false,
 			systems = false,
 			otherNames = false,
