@@ -239,6 +239,7 @@ def process_text_on_page(p):
                     % (ordinal, seclang, m.group(0))
                 )
                 return m.group(0)
+            cardinal_and_letter_group = str(cardinal) + ("" if letter_group == "letter" else ":%s" % letter_group)
             m = re.search(r"of (?:the )?(.+?) \[*(alphabet|abjad|abugida)\]*(.*)$", rest)
 
             def alphrest_in_default_script(alphrest):
@@ -276,25 +277,24 @@ def process_text_on_page(p):
                             "WARNING: Alphabet name '%s' not same as language '%s' in ordinal definition line: %s"
                             % (alphabet, seclang, m.group(0))
                         )
-                        return "# %s{{%s|%s|%s|%s|alphabet=the [[%s]] [[%s]]}}" % (
+                        return "# %s{{%s|%s|letter|%s|alphabet=the [[%s]] [[%s]]}}" % (
                             label,
                             args.letter_def,
                             langcode,
-                            letter_group,
-                            cardinal,
+                            cardinal_and_letter_group,
                             alphabet,
                             alphtype,
                         )
                     else:
-                        return "# %s{{%s|%s|%s|%s}}" % (label, args.letter_def, langcode, letter_group, cardinal)
+                        return "# %s{{%s|%s|letter|%s}}" % (label, args.letter_def, langcode, cardinal_and_letter_group)
 
             notes_replace_ordinal_def.append("%s %s" % (ordinal, seclang))
             # notes.append("partially replace ordinal definition for '%s' letter of '%s' alphabet with {{%s|...}}" % (
             #  ordinal, seclang, args.letter_def))
-            return "# %s{{%s|%s|%s|%s}}FIXME: %s" % (label, args.letter_def, langcode, letter_group, cardinal, rest)
+            return "# %s{{%s|%s|letter|%s}}FIXME: %s" % (label, args.letter_def, langcode, cardinal_and_letter_group, rest)
 
         sectext = re.sub(
-            r"^# ((?:\{\{[^{}\n]*\}\} )?)(?:'*|\{\{(?:ng|n-g|non-gloss|n-g-lite)\|)?[Tt]he \[*([a-z -]*(?:st|nd|rd|th))\]* \[*(letter|consonant|vowel)\]* (.*?)['.}]*$",
+            r"^# ((?:\{\{[^{}\n]*\}\} )?)(?:'*|\{\{(?:ng|n-g|non-gloss|n-g-lite)\|)?[Tt]he \[*([a-z -]*(?:st|nd|rd|th))\]* \[*?(letter|consonant|vowel|\[\[nuqta\]\] \[\[consonant\]\])\]*? (.*?)['.}]*$",
             replace_ordinal_def,
             sectext,
             0,
