@@ -12,11 +12,11 @@ def process_page(p, comment):
     if args.verbose:
         p.msg("Processing")
     this_comment = comment or "delete page"
-    if blib.safe_page_exists(page, p.errandmsg):
+    if blib.safe_page_exists(p.page, p.errandmsg):
         if args.save:
-            existing_text = blib.safe_page_text_or_none(page, p.errandmsg)
+            existing_text = blib.safe_page_text_or_none(p.page, p.errandmsg)
             if existing_text is not None:
-                page.delete('%s (content was "%s")' % (this_comment, existing_text))
+                p.page.delete('%s (content was "%s")' % (this_comment, existing_text))
                 p.errandmsg("Deleted (comment=%s)" % this_comment)
         else:
             p.msg("Would delete (comment=%s)" % this_comment)
