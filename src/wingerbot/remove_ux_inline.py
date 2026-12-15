@@ -13,7 +13,10 @@ def process_text_on_page(p):
         p.msg(txt)
         notes.append(txt)
 
-    parsed = blib.parse_text(p.text)
+    text = p.text
+    if "inline" not in text:
+        return
+    parsed = blib.parse_text(text)
     for t in parsed.filter_templates():
         tn = tname(t)
         origt = str(t)
@@ -94,10 +97,10 @@ def process_text_on_page(p):
             note_and_msg("replace {{%s|inline=%s}} with %s" % (tn, inline, newtn))
             rmparam(t, "inline")
         else:
-            p.msg("WARNING: Unrecognized value inline=%s: %s" % (inline, str(t)))
+            p.msg("WARNING: Unrecognized value inline=%s: %s" % (inline, str(t).replace("\n", r"\n")))
             continue
         if str(t) != origt:
-            p.msg("Replaced %s with %s" % (origt, str(t)))
+            p.msg("Replaced %s with %s" % (origt.replace("\n", r"\n"), str(t).replace("\n", r"\n")))
     return str(parsed), notes
 
 if __name__ == "__main__":
