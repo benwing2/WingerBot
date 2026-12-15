@@ -19,6 +19,8 @@ import unicodedata
 import multiprocessing as mp
 import urllib.error
 
+from . import concurrent_edit
+
 site = pywikibot.Site()
 
 type Index = int | str
@@ -124,19 +126,19 @@ def undo_escape_newline(text: str) -> str:
 
 
 def msg(text: str) -> None:
-    print(text)
+    print(text, file=concurrent_edit.output(sys.stdout))
 
 
 def msgn(text: str) -> None:
-    print(text, end="", flush=True)
+    print(text, end="", flush=True, file=concurrent_edit.output(sys.stdout))
 
 
 def errmsg(text: str) -> None:
-    print(text, file=sys.stderr)
+    print(text, file=concurrent_edit.output(sys.stderr, True))
 
 
 def errmsgn(text: str) -> None:
-    print(text, end="", file=sys.stderr, flush=True)
+    print(text, end="", file=concurrent_edit.output(sys.stderr, True), flush=True)
 
 
 def errandmsg(text: str) -> None:
@@ -549,11 +551,11 @@ def show_diff(existing_text, newtext):
     dangling_newline = False
     for line in diff:
         dangling_newline = not line.endswith("\n")
-        sys.stdout.write(line)
+        concurrent_edit.output(sys.stdout).write(line)
         if dangling_newline:
-            sys.stdout.write("\n")
+            concurrent_edit.output(sys.stdout).write("\n")
     if dangling_newline:
-        sys.stdout.write("\\ No newline at end of file\n")
+        concurrent_edit.output(sys.stdout).write("\\ No newline at end of file\n")
     # pywikibot.showDiff(existing_text, new, context=3)
 
 
@@ -645,6 +647,50 @@ def create_process_page_params(
     if not no_fetch_text:
         p.text = safe_page_text(pwpage, p.errandmsg)
     return p
+
+
+def concurrent_do_edit(args, index, title, process, preloaded=None):
+    # Fresh page, never reuse a generator's cached revision.
+    page = preloaded if preloaded is not None else Page(site, title)
+    try:
+        with concurrent_edit.timed("read"):
+            text = page.get(get_redirect=True)
+        exists = True
+    except pywikibot.exceptions.NoPageError:
+        text = ""
+        exists = False
+    p = ProcessPageParams(args, index, page.title(), text, page=page)
+    p.concurrent_page_exists = exists
+    if exists:
+        revision = page.latest_revision_id
+        timestamp = page.latest_revision.timestamp
+        if not revision:
+            raise RuntimeError("Missing base revision")
+    elif not getattr(args, "allow_page_creation", False):
+        p.msg("Skipping missing page")
+        return "skipped"
+    with concurrent_edit.timed("process"):
+        new, comment, changed = handle_process_page_retval(process(p), p.text, p.msg, args.verbose, args.diff)
+    if not changed:
+        p.msg("Skipped, no changes")
+        return "unchanged-or-skipped"
+    if not args.save:
+        p.msg("Would save with comment = %s" % comment)
+        return "would-save"
+    with concurrent_edit.timed("prepare-save"):
+        if not page.botMayEdit():
+            p.errandmsg("Skipping: bot-exclusion template")
+            return "bot-excluded"
+        page.text = new
+    protection = dict(baserevid=revision, basetimestamp=timestamp, nocreate=True) if exists else dict(createonly=True)
+    try:
+        with concurrent_edit.timed("save"):
+            page.save(summary=comment, asynchronous=False, apply_cosmetic_changes=False, assertuser=site.username(), **{"assert": "user"}, **protection)
+    except pywikibot.exceptions.EditConflictError as exc:
+        p.errandmsg("WARNING: Edit conflict, not retrying: %s" % exc)
+        return "conflict"
+    p.msg("Saved with comment = %s" % comment)
+    return "saved"
 
 
 def do_edit(args: argparse.Namespace, index: Index, page: Page | str, process: ProcessTextOnPageCallback,
@@ -1387,6 +1433,8 @@ def create_argparser(
             help="When processing output from find_regex.py, begin-end output or other similar output from stdin or '--pages-from-find-regex', ignore associated page indices and increment sequentially.",
             action="store_true",
         )
+    parser.add_argument("--preload", type=int, choices=range(1, 501), metavar="N",
+                        help="Batch live --pages/--pagefile reads (read-only, no --jobs)")
     return parser
 
 
@@ -1528,7 +1576,32 @@ def do_handle_stdin_retval(args, retval, text, prev_comment, pagemsg, output_for
 # If `process_index` is given, it should be a function of one argument that will process the page index prior to
 # displaying messages with that index. The passed-in index will be an integer or string and the return value should be
 # the same. This can be used e.g. to create multi-level indices.
-def do_pagefile_cats_refs(
+def do_pagefile_cats_refs(args, *pos, **kwargs):
+    if getattr(args, "edit_preload", None):
+        if (getattr(args, "jobs", None) is None or getattr(args, "preload", None)
+            or getattr(args, "prefix_pages", "-") != "-" or any(getattr(args, flag, None) for flag in (
+                "stdin", "find_regex", "begin_end", "cats", "category_file", "refs", "specials", "contribs",
+                "prefix_namespace", "namespaces", "pages_from_find_regex", "pages_from_previous_output",
+                "find_regex_output")) or kwargs.get("default_cats") or kwargs.get("default_refs")
+            or not (args.pages or args.pagefile or kwargs.get("default_pages"))):
+            raise ValueError("--edit-preload requires --jobs and explicit or default page lists")
+    if getattr(args, "preload", None):
+        if (args.save or getattr(args, "jobs", None) is not None or not (args.pages or args.pagefile) or
+            getattr(args, "prefix_pages", "-") != "-" or any(getattr(args, flag, None) for flag in (
+                "stdin", "find_regex", "begin_end", "cats", "category_file", "refs", "specials", "contribs",
+                "prefix_namespace", "namespaces", "pages_from_find_regex", "pages_from_previous_output"))
+        ):
+            raise ValueError("--preload requires read-only live --pages or --pagefile without --jobs")
+    if getattr(args, "jobs", None) is None:
+        return _do_pagefile_cats_refs(args, *pos, **kwargs)
+    if any(getattr(args, flag, False) for flag in ("stdin", "find_regex", "begin_end", "find_regex_output")):
+        raise ValueError("Concurrent mode supports live page sources only")
+    with concurrent_edit.editing(args, site, errmsg) as pool:
+        _do_pagefile_cats_refs(args, *pos, **kwargs, edit_pool=pool)
+    elapsed_time()
+
+
+def _do_pagefile_cats_refs(
     args,
     start,
     end,
@@ -1544,6 +1617,7 @@ def do_pagefile_cats_refs(
     skip_ignorable_pages=False,
     seen=None,
     process_index=lambda x: x,
+    edit_pool=None,
 ):
     args_namespaces = args.namespaces and args.namespaces.split(",") or []
     args_namespaces = [0 if x == "-" else int(x) if re.search("^[0-9]+$", x) else x for x in args_namespaces]
@@ -1666,7 +1740,7 @@ def do_pagefile_cats_refs(
             return
 
         def do_process_page(p: ProcessPageParams) -> ProcessPageRetval:
-            pagetext = safe_page_text(p.page, p.errandmsg) if not no_fetch_text else ""
+            pagetext = p.text if edit_pool is not None else (safe_page_text(p.page, p.errandmsg) if not no_fetch_text else "")
             return do_process_text_on_page(p.index, p.title, pagetext, p.page, None, p.msg)
 
         if args.find_regex_output:
@@ -1675,7 +1749,11 @@ def do_pagefile_cats_refs(
             pagetext = safe_page_text(page, errandpagemsg) if not no_fetch_text else ""
             do_handle_stdin_retval(args, retval, pagetext, None, pagemsg, output_format="find-regex")
         else:
-            do_edit(args, index, page, do_process_page, no_fetch_text=no_fetch_text)
+            if edit_pool is not None:
+                edit_pool.submit(pagetitle, lambda: concurrent_do_edit(args, index, pagetitle, do_process_page,
+                    preloaded=page if getattr(args, "edit_preload", None) else None))
+            else:
+                do_edit(args, index, page, do_process_page, no_fetch_text=no_fetch_text)
 
     if hasattr(args, "stdin") and (args.stdin or args.find_regex or args.begin_end):
         pages_to_filter = None
@@ -1747,6 +1825,33 @@ def do_pagefile_cats_refs(
                 do_handle_stdin_retval(args, retval, text, None, pagemsg, output_format=None)
 
             parse_dump(sys.stdin, do_process_stdin_dump_text_on_page, start, end)
+
+    elif getattr(args, "preload", None) or getattr(args, "edit_preload", None):
+        # Preserve original indices and bound the amount of cached text.
+        from itertools import islice
+        edit_preload = getattr(args, "edit_preload", None)
+        batch_size = edit_preload or args.preload
+        def preload_items(items):
+            items = iter(items)
+            while batch := list(islice(items, batch_size)):
+                # Do not add a producer HTTP request on top of all worker requests.
+                if edit_pool is not None:
+                    while edit_pool.pending:
+                        edit_pool.collect()
+                pages = [(index, Page(site, title)) for index, title in batch]
+                # Fully consume continuation before handing page objects to workers.
+                loaded = {page.title(): page for page in site.preloadpages(
+                    (page for _, page in pages), groupsize=batch_size, templates=bool(edit_preload))}
+                for index, page in pages:
+                    if page.title() not in loaded:
+                        raise RuntimeError("Preload omitted page: %s" % page.title())
+                    process_pywikibot_page(index, loaded[page.title()])
+        if args.pages:
+            preload_items(iter_items(split_arg(args.pages, canonicalize=canonicalize_pagename), start, end))
+        if args.pagefile:
+            preload_items(iter_items_from_file(args.pagefile, start, end, canonicalize=canonicalize_pagename))
+        if edit_preload and not (args.pages or args.pagefile):
+            preload_items(iter_items(default_pages, start, end))
 
     elif args_has_non_default_pages(args):
         args_filter_cats = args.filter_cats
@@ -1924,7 +2029,8 @@ def do_pagefile_cats_refs(
             for index, page in references(ref, start, end, namespaces=ref_namespaces, templates_first=templates_first):
                 process_pywikibot_page(index, page)
 
-    elapsed_time()
+    if edit_pool is None:
+        elapsed_time()
 
 
 def elapsed_time():
@@ -1968,7 +2074,7 @@ def try_repeatedly[T](
     def log_exception(txt, e, skipping=False):
         txt = "WARNING: %s when trying to %s%s: %s" % (txt, operation, ", skipping" if skipping else "", str(e))
         errandpagemsg(txt)
-        traceback.print_exc(file=sys.stdout)
+        traceback.print_exc(file=concurrent_edit.output(sys.stdout))
 
     while True:
         try:

@@ -272,10 +272,13 @@ params.add_argument(
 )
 params.add_argument("--full-lines", action="store_true", help="Changes are full lines and must match an entire line")
 
+params.add_argument("--start-line", type=int, help="Legacy directive line start")
+params.add_argument("--end-line", type=int, help="Legacy directive line end")
+blib.concurrent_edit.add_arguments(params)
 args = params.parse_args()
 start, end = blib.parse_start_end(args.start, args.end)
 if args.origfile:
-    direcfile_changes = read_split_direcfile(args.direcfile, start, end, repl=True)
+    direcfile_changes = read_split_direcfile(args.direcfile, args.start_line, args.end_line, repl=True)
     direcfile_changes_dict = split_template_changes_to_dict(direcfile_changes)
     origfile_changes = read_split_direcfile(args.origfile, None, None)
     origfile_changes_dict = split_template_changes_to_dict(origfile_changes)
@@ -284,18 +287,18 @@ if args.origfile:
     )
     blib.do_pagefile_cats_refs(
         args,
-        None,
-        None,
+        start,
+        end,
         process_text_on_page_pushing_split_manual_changes,
         default_pages=list(direcfile_changes_dict.keys()),
     )
 else:
-    direcfile_changes = read_direcfile(args.direcfile, start, end)
+    direcfile_changes = read_direcfile(args.direcfile, args.start_line, args.end_line)
     direcfile_changes_dict = template_changes_to_dict(direcfile_changes)
     blib.do_pagefile_cats_refs(
         args,
-        None,
-        None,
+        start,
+        end,
         process_text_on_page_pushing_manual_changes,
         default_pages=list(direcfile_changes_dict.keys()),
     )

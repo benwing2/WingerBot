@@ -27,7 +27,10 @@ def process_text_on_page(p, contents, prev_comment, origcontents):
             contents_minus_newline = contents_minus_newline[-1]
         msg(contents_minus_newline)
         msg("------- end text --------")
-    page_exists = p.text and origcontents is not None
+    if getattr(args, "jobs", 1) > 1 and origcontents is None and p.concurrent_page_exists:
+        p.errandmsg("WARNING: Existing page has no original snapshot, skipping")
+        return
+    page_exists = (p.concurrent_page_exists if getattr(args, "jobs", 1) > 1 else p.text) and origcontents is not None
     if not page_exists:
         if args.lang_only or args.subset_of_langs or not args.allow_page_creation:
             p.errandmsg(
@@ -146,6 +149,7 @@ if __name__ == "__main__":
         help="find_regex.py output contains a subset of all languages on the page.",
     )
     parser.add_argument("--allow-page-creation", action="store_true", help="Allow page creation.")
+    blib.concurrent_edit.add_arguments(parser)
     args = parser.parse_args()
     start, end = blib.parse_start_end(args.start, args.end)
 
@@ -177,18 +181,25 @@ if __name__ == "__main__":
         blib.do_pagefile_cats_refs(args, start, end, do_process_text_on_page)
 
     else:
+        if args.edit_preload:
+            raise ValueError("--edit-preload requires explicit live page sources in this script")
         index_pagetitle_text_comment = blib.yield_text_from_find_regex(lines, args.verbose)
-        for _, (index, pagetitle, newtext, comment) in blib.iter_items(
-            index_pagetitle_text_comment, start, end, get_name=lambda x: x[1], get_index=lambda x: x[0]
-        ):
-            origcontents = origpages.get(pagetitle, None)
-            if origcontents == newtext:
-                msg("Page %s %s: Skipping contents because no change" % (index, pagetitle))
-            else:
+        with blib.concurrent_edit.editing(args, blib.site, blib.errmsg) as pool:
+            for _, (index, pagetitle, newtext, comment) in blib.iter_items(
+                index_pagetitle_text_comment, start, end, get_name=lambda x: x[1], get_index=lambda x: x[0]
+            ):
+                origcontents = origpages.get(pagetitle, None)
+                if origcontents == newtext:
+                    msg("Page %s %s: Skipping contents because no change" % (index, pagetitle))
+                else:
 
-                def do_process_page(p):
-                    return process_text_on_page(p, newtext, comment, origcontents)
+                    def do_process_page(p, newtext=newtext, comment=comment, origcontents=origcontents):
+                        return process_text_on_page(p, newtext, comment, origcontents)
 
-                blib.do_edit(args, index, pagetitle, do_process_page)
+                    if pool is None:
+                        blib.do_edit(args, index, pagetitle, do_process_page)
+                    else:
+                        title = blib.Page(blib.site, pagetitle).title()
+                        pool.submit(title, lambda index=index, title=title, callback=do_process_page: blib.concurrent_do_edit(args, index, title, callback))
 
         blib.elapsed_time()
