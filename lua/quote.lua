@@ -1178,9 +1178,9 @@ local function format_date_args(data)
 	-- '''2023''' August (if `explicit_day_given` not specified). If no date specified, fall back to formatting based
 	-- on the year and (optionally) month params given in `yearobj` and `monthobj`, boldfacing the year if not already.
 	-- `date_param` is the base name of the param from which the date was fetched, for error messages.
-	local function format_date_or_year_month(date, yearobj, monthobj, explicit_day_given, date_param)
-		if date then
-			return format_bold_date(date, explicit_day_given, date_param)
+	local function format_date_or_year_month(datestr, yearobj, monthobj, explicit_day_given, date_param)
+		if datestr then
+			return format_bold_date(datestr, explicit_day_given, date_param)
 		else
 			-- Boldface a year spec if it's not already boldface.
 			if bold_year and not yearobj.text:find("'''") then
@@ -1498,64 +1498,47 @@ function export.source(args, alias_map, format_as_cite, other_controls)
 	end
 
 	-- Add a formatted author (whose values may be specified using `author` or, for compatibility purposes, split
-	-- among various parameters):
-	-- * `author` is the value of the author param (e.g. "author", "author2" or "2ndauthor"), and `author_fullname` is
-	--   the full parameter name holding that value;
-	-- * `trans_author` is the optional value of the param holding the gloss/translation of the author, and
-	--   `trans_author_fullname` is the full parameter name holding that value (or nil for no such parameter);
-	-- * `authorlink` is the value of the authorlink param, which holds the Wikipedia link of the author(s) in `author`,
-	--    and `authorlink_fullname` is the full parameter name holding that value;
-	-- * `trans_authorlink` is the optional value of the param holding the Wikipedia link of the gloss/translation of
-	--    the author, and `trans_authorlink_fullname` is the full parameter name holding that value (or nil for no such
-	--    parameter);
-	-- * `first` is the value of the parameter holding the first name of the author, and `first_fullname` is the full
-	--    parameter name holding that value;
-	-- * `trans_first` is the value of the corresponding parameter holding the gloss/translation of the first name
-	--    (e.g. "trans-first"), and `trans_first_fullname` is the full parameter name holding that value (or nil for
-	--    no such parameter);
-	-- * `last` is the value of the parameter holding the last name of the author, and `last_fullname` is the full
-	--    parameter name holding that value;
-	-- * `trans_last` is the value of the corresponding parameter holding the gloss/translation of the last name
-	--    (e.g. "trans-last"), and `trans_last_fullname` is the full parameter name holding that value (or nil for
-	--    no such parameter).
-	-- * `last_first` if set, when parameters `first` and `last` are used, display the author name as "last, first"
-	local function add_author(
-		author,
-		author_fullname,
-		trans_author,
-		trans_author_fullname,
-		authorlink,
-		authorlink_fullname,
-		trans_authorlink,
-		trans_authorlink_fullname,
-		first,
-		first_fullname,
-		trans_first,
-		trans_first_fullname,
-		last,
-		last_fullname,
-		trans_last,
-		trans_last_fullname,
-		last_first
-	)
-		local function make_author_with_url(txt, txtparam, authorlink, authorlink_param)
-			if authorlink then
-				if authorlink:find("%[%[") then
-					error(("Can't specify links in |%s=%s"):format(authorlink_param, authorlink))
+	-- among various parameters). `data` is an object holding the following fields:
+	-- * `author` is an object with four fields:
+	-- ** `val` is the value of the author param (e.g. "author", "author2" or "2ndauthor");
+	-- ** `valparam` is the full parameter name holding that value;
+	-- ** `t` is the optional value of the param holding the gloss/translation of the author;
+	-- ** `tparam` is the full parameter name holding that value (or nil for no such parameter).
+	-- * `authorlink` is a similarly an object with four fields, specifying the value of the authorlink param (which
+	--    holds the Wikipedia link of the author(s) in `author`) and ancillary values.
+	-- * `first` is similarly an object with four fields, specifying the value of the parameter holding the first name
+	--    of the author and ancillary values.
+	-- * `last` is similarly an object with four fields, specifying the value of the parameter holding the last name
+	--    of the author and ancillary values.
+	-- * `last_first_order` if set, when parameters `first` and `last` are used, display the author name as
+	--   "last, first".
+	local function add_author(data)
+		local author, authorlink, first, last = data.author, data.authorlink, data.first, data.last
+		local last_first_order = data.last_first_order
+		-- Format an author param value, possibly with an associated Wikipedia link. If no Wikipedia link is
+		-- provided, return the author value unchanged, otherwise construct a two-part Wikipedia link. In the
+		-- process, validate that no embedded links are found in either the author value or the link value.
+		-- `authparam` and `authlink_param` are the parameter names for the error messages, and should include any
+		-- pipe symbols preceding the param name; e.g. supply "|trans-author" not just "trans-author"; this allows
+		-- for the "parameter" to refer to an inline modifier.
+		local function make_author_with_url(auth, authparam, authlink, authlink_param)
+			if authlink then
+				if authlink:find("%[%[") then
+					error(("Can't specify links in %s=%s"):format(authlink_param, authlink))
 				end
-				if txt:find("%[%[") then
-					error(("Can't specify links in %s=%s"):format(txtparam, txt))
+				if auth:find("%[%[") then
+					error(("Can't specify links in %s=%s"):format(authparam, auth))
 				end
-				return "[[w:" .. authorlink .. "|" .. txt .. "]]"
+				return "[[w:" .. authlink .. "|" .. auth .. "]]"
 			else
-				return txt
+				return auth
 			end
 		end
 
 		local num_authorobjs
-		if author then
+		if author.val then
 			local authorobjs =
-				parse_multivalued_annotated_text(author, author_fullname, trans_author, trans_author_fullname)
+				parse_multivalued_annotated_text(author.val, author.valparam, author.t, author.tparam)
 			-- parse_multivalued_annotated_text only returns nil when `author` is nil, which it isn't.
 			---@cast authorobjs -nil
 			num_authorobjs = #authorobjs
@@ -1564,48 +1547,48 @@ function export.source(args, alias_map, format_as_cite, other_controls)
 					authorobjs[1].text = "anonymous author"
 					authorobjs[1].link = "anonymous author"
 				end
-				if authorlink then
+				if authorlink.val then
 					authorobjs[1].text = make_author_with_url(
 						authorobjs[1].text,
-						"|" .. author_fullname,
-						authorlink,
-						"|" .. authorlink_fullname
+						"|" .. author.valparam,
+						authorlink.val,
+						"|" .. authorlink.valparam
 					)
 					authorobjs[1].link = make_author_with_url(
 						authorobjs[1].link,
-						"|" .. author_fullname,
-						authorlink,
-						"|" .. authorlink_fullname
+						"|" .. author.valparam,
+						authorlink.val,
+						"|" .. authorlink.valparam
 					)
 				end
-				if authorobjs[1].gloss and trans_authorlink then
+				if authorobjs[1].gloss and authorlink.t then
 					authorobjs[1].gloss = make_author_with_url(
 						authorobjs[1].gloss,
-						("<t:...> in |%s"):format(author_fullname),
-						trans_authorlink,
-						"|" .. trans_author_fullname
+						("<t:...> in |%s"):format(author.valparam),
+						authorlink.t,
+						"|" .. author.tparam
 					)
 				end
 				add(format_multivalued_annotated_text(authorobjs))
-			elseif trans_authorlink then
+			elseif authorlink.t then
 				error(
 					(
 						"Can't specify |%s= along with multiple semicolon-separated entities in |%s=; use the "
 						.. "<t:...> inline modifier attached to the individual entities and put the link directly "
 						.. "in the value of the inline modifier"
-					):format(trans_authorlink_fullname, author_fullname)
+					):format(authorlink.tparam, author.valparam)
 				)
 			else
 				-- Allow an authorlink with multiple authors, e.g. for use with |author=Max Mills; Harvey Mills
 				-- with |authorlink=Max and Harvey. For this we have to generate the entire text and link it
 				-- all.
 				local formatted_text = format_multivalued_annotated_text(authorobjs)
-				if authorlink then
+				if authorlink.val then
 					formatted_text = make_author_with_url(
 						formatted_text,
-						"|" .. author_fullname,
-						authorlink,
-						"|" .. authorlink_fullname
+						"|" .. author.valparam,
+						authorlink.val,
+						"|" .. authorlink.valparam
 					)
 				end
 				add(formatted_text)
@@ -1614,39 +1597,39 @@ function export.source(args, alias_map, format_as_cite, other_controls)
 			num_authorobjs = 1
 			-- Author separated into first name + last name. We don't currently support non-Latin-script
 			-- authors separated this way and probably never will.
-			if first then
-				if last_first then
-					author = last .. ", " .. first
+			if first.val then
+				if last_first_order then
+					author.val = last.val .. ", " .. first.val
 				else
-					author = first .. " " .. last
+					author.val = first.val .. " " .. last.val
 				end
 			else
-				author = last
+				author.val = last.val
 			end
-			if authorlink then
-				local authorparam = first and ("|%s |%s"):format(first_fullname, last_fullname) or "|" .. last_fullname
-				author = make_author_with_url(author, authorparam, authorlink, authorlink_fullname)
+			if authorlink.val then
+				local authorparam = first.val and ("|%s |%s"):format(first.valparam, last.valparam) or "|" .. last.valparam
+				author.val = make_author_with_url(author.val, authorparam, authorlink.val, authorlink.valparam)
 			end
 			local trans_author
-			if trans_last then
-				if trans_first then
-					trans_author = trans_first .. " " .. trans_last
+			if last.t then
+				if first.t then
+					trans_author = first.t .. " " .. last.t
 				else
-					trans_author = trans_last
+					trans_author = last.t
 				end
-				if trans_authorlink then
-					local trans_authorparam = trans_first
-							and ("|%s |%s"):format(trans_first_fullname, trans_last_fullname)
-						or "|" .. trans_last_fullname
+				if authorlink.t then
+					local trans_authorparam = first.t
+							and ("|%s |%s"):format(first.tparam, last.tparam)
+						or "|" .. last.tparam
 					trans_author = make_author_with_url(
 						trans_author,
 						trans_authorparam,
-						trans_authorlink,
-						trans_authorlink_fullname
+						authorlink.t,
+						authorlink.tparam
 					)
 				end
 			end
-			add(author)
+			add(author.val)
 			if trans_author then
 				add(SPACE_LBRAC)
 				add(trans_author)
@@ -1778,12 +1761,11 @@ function export.source(args, alias_map, format_as_cite, other_controls)
 			chap_series = chap_series .. " (" .. chap_seriesvolume .. ")"
 		end
 
-		local chapterurl
-		local function make_chapter_with_url(chap)
-			if chapterurl then
-				return "[" .. chapterurl .. " " .. chap .. "]"
+		local function make_chapter_with_url(val, url)
+			if url then
+				return "[" .. url .. " " .. val .. "]"
 			else
-				return chap
+				return val
 			end
 		end
 
@@ -1798,20 +1780,19 @@ function export.source(args, alias_map, format_as_cite, other_controls)
 				)
 			end
 			if chap_plain then
-				chapterurl = aurl(param .. "url")
-				return make_chapter_with_url(chap_plain .. (chap_series or ""))
+				return make_chapter_with_url(chap_plain .. (chap_series or ""), aurl(param .. "url"))
 			end
 			return nil
 		end
 
 		local cleaned_chap = chap:gsub("<sup>[^<>]*</sup>", ""):gsub("[*+#]", "")
-		chapterurl = aurl(param .. "url")
+		local chapterurl = aurl(param .. "url")
 
 		local formatted
 
 		if numeric_prefix and get_number(cleaned_chap) then
 			-- Arabic chapter number
-			formatted = numeric_prefix .. make_chapter_with_url(chap)
+			formatted = numeric_prefix .. make_chapter_with_url(chap, chapterurl)
 		elseif
 			numeric_prefix
 			and cleaned_chap:match("^[mdclxviMDCLXVI]+$")
@@ -1819,7 +1800,7 @@ function export.source(args, alias_map, format_as_cite, other_controls)
 			and (not overrides[param] or not overrides[param].noroman)
 		then
 			-- Roman chapter number
-			formatted = numeric_prefix .. make_chapter_with_url(upper(chap))
+			formatted = numeric_prefix .. make_chapter_with_url(upper(chap), chapterurl)
 		else
 			-- strip leading ! (used to force text-mode for titles that look like Roman numerals like "mil" and "dill")
 			if chap:find("^!") then
@@ -1830,8 +1811,8 @@ function export.source(args, alias_map, format_as_cite, other_controls)
 			local chapterobj = parse_annotated_text(chap, chap_fullname, a("trans-" .. param))
 			-- parse_annotated_text only returns nil when `chap` is nil, which it isn't.
 			---@cast chapterobj -nil
-			chapterobj.text = make_chapter_with_url(chapterobj.text)
-			chapterobj.link = make_chapter_with_url(chapterobj.link)
+			chapterobj.text = make_chapter_with_url(chapterobj.text, chapterurl)
+			chapterobj.link = make_chapter_with_url(chapterobj.link, chapterurl)
 			formatted = (textual_prefix or "") .. format_annotated_text(chapterobj) .. (textual_suffix or "")
 		end
 
@@ -2183,9 +2164,9 @@ function export.source(args, alias_map, format_as_cite, other_controls)
 					end
 				end
 			end
-			local url = a(paramname .. "url")
-			if url then
-				return "[" .. url .. " " .. numspec .. "]"
+			local numurl = a(paramname .. "url")
+			if numurl then
+				return "[" .. numurl .. " " .. numspec .. "]"
 			else
 				return numspec
 			end
@@ -2377,7 +2358,6 @@ function export.source(args, alias_map, format_as_cite, other_controls)
 		archiveurl, archiveurl_fullname = aurl_with_name("archiveurl")
 		if archiveurl then
 			add(", archived from ")
-			local url, url_fullname = aurl_with_name("url")
 			if not url then
 				-- attempt to infer original URL from archive URL; this works at
 				-- least for Wayback Machine (web.archive.org) URL's
@@ -2529,27 +2509,14 @@ function export.source(args, alias_map, format_as_cite, other_controls)
 		local num_authors = 0
 		for i = 1, maxind do
 			local ind = i == 1 and "" or i
-			local author, last = args.author[i], args.last[i]
-			if author or last then
-				local this_num_authors = add_author(
-					author,
-					"author" .. ind,
-					args["trans-author"][i],
-					"trans-author" .. ind,
-					args.authorlink[i],
-					"authorlink" .. ind,
-					args["trans-authorlink"][i],
-					"trans-authorlink" .. ind,
-					args.first[i],
-					"first" .. ind,
-					args["trans-first"][i],
-					"trans-first" .. ind,
-					last,
-					"last" .. ind,
-					args["trans-last"][i],
-					"trans-last" .. ind,
-					last_first
-				)
+			if args.author[i] or args.last[i] then
+				local this_num_authors = add_author {
+					author = {val = args.author[i], valparam = "author" .. ind, t = args["trans-author"][i], tparam = "trans-author" .. ind},
+					authorlink = {val = args.authorlink[i], valparam = "authorlink" .. ind, t = args["trans-authorlink"][i], tparam = "trans-authorlink" .. ind},
+					first = {val = args.first[i], valparam = "first" .. ind, t = args["trans-first"][i], tparam = "trans-first" .. ind},
+					last = {val = args.last[i], valparam = "last" .. ind, t = args["trans-last"][i], tparam = "trans-last" .. ind},
+					last_first_order = last_first,
+				}
 				num_authors = num_authors + this_num_authors
 				sep = last_first and "; " or ", "
 			else
@@ -2641,25 +2608,13 @@ function export.source(args, alias_map, format_as_cite, other_controls)
 
 		-- Add the newversion author(s).
 		if args["2ndauthor"] or args["2ndlast"] then
-			num_authors = add_author(
-				args["2ndauthor"],
-				"2ndauthor",
-				nil,
-				nil,
-				args["2ndauthorlink"],
-				"2ndauthorlink",
-				nil,
-				nil,
-				args["2ndfirst"],
-				"2ndfirst",
-				nil,
-				nil,
-				args["2ndlast"],
-				"2ndlast",
-				nil,
-				nil,
-				"last_first"
-			)
+			num_authors = add_author {
+				author = {val = args["2ndauthor"], valparam = "2ndauthor"},
+				authorlink = {val = args["2ndauthorlink"], valparam = "2ndauthorlink"},
+				first = {val = args["2ndfirst"], valparam = "2ndfirst"},
+				last = {val = args["2ndlast"], valparam = "2ndlast"},
+				last_first_order = true,
+			}
 			sep = ", "
 		else
 			for _, cant_have in ipairs {"2ndauthorlink", "2ndfirst"} do
@@ -2699,24 +2654,13 @@ function export.source(args, alias_map, format_as_cite, other_controls)
 
 		-- Add the newversion author(s).
 		if args["2ndauthor"] or args["2ndlast"] then
-			num_authors = add_author(
-				args["2ndauthor"],
-				"2ndauthor",
-				nil,
-				nil,
-				args["2ndauthorlink"],
-				"2ndauthorlink",
-				nil,
-				nil,
-				args["2ndfirst"],
-				"2ndfirst",
-				nil,
-				nil,
-				args["2ndlast"],
-				"2ndlast",
-				nil,
-				nil
-			)
+			num_authors = add_author {
+				author = {val = args["2ndauthor"], valparam = "2ndauthor"},
+				authorlink = {val = args["2ndauthorlink"], valparam = "2ndauthorlink"},
+				first = {val = args["2ndfirst"], valparam = "2ndfirst"},
+				last = {val = args["2ndlast"], valparam = "2ndlast"},
+				last_first_order = false,
+			}
 			sep = ", "
 		else
 			for _, cant_have in ipairs {"2ndauthorlink", "2ndfirst"} do
