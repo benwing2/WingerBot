@@ -52,7 +52,7 @@ local sort = table.sort
 local u = mw.ustring.char
 local ugsub = mw.ustring.gsub
 local umatch = mw.ustring.match
-local unpack = unpack or table.unpack -- Lua 5.2 compatibility
+local unpack = unpack or table.unpack -- luacheck: ignore 143 -- Lua 5.2 compatibility
 
 -- Use HTML entities here to avoid parsing issues (esp. with brackets)
 local SEMICOLON_SPACE = "&#59; "
@@ -2873,11 +2873,22 @@ end
 local function clone_args(direct_args, parent_args)
 	local args = {}
 
+	local langcode = ine(parent_args.lang) or ine(parent_args[1])
+
+	if langcode then
+		-- [[Special:WhatLinksHere/Wiktionary:Tracking/quote/lang/LANGCODE]]
+		track("lang/" .. langcode)
+	end
+
 	-- Processing parent args must come first so that direct args override parent args. Note that if a direct arg is
 	-- specified but is blank, it will still override the parent arg (with nil).
 	for pname, param in pairs(parent_args) do
 		-- [[Special:WhatLinksHere/Wiktionary:Tracking/quote/param/PARAM]]
 		track("param/" .. pname)
+		if langcode then
+			-- [[Special:WhatLinksHere/Wiktionary:Tracking/quote/param/PARAM/LANGCODE]]
+			track("param/" .. pname .. "/" .. langcode)
+		end
 		args[pname] = ine(param)
 	end
 
@@ -3002,7 +3013,7 @@ local function get_args(frame_args, parent_args, require_lang)
 	local cloned_args, alias_map, other_controls = clone_args(frame_args, parent_args)
 	local deprecated = ine(parent_args.lang)
 
-	local alias_of_t = {alias_of = "t"}
+	local alias_of_t = {alias_of = "t", deprecated = true}
 	local boolean = {type = "boolean"}
 	local language_sublist = {type = "language", sublist = true}
 	local list_allow_holes = {list = true, allow_holes = true}
@@ -3032,13 +3043,13 @@ local function get_args(frame_args, parent_args, require_lang)
 		text = true,
 		passage = {alias_of = "text"},
 		tr = true,
-		transliteration = {alias_of = "tr"},
+		transliteration = {alias_of = "tr", deprecated = true},
 		ts = true,
-		transcription = {alias_of = "ts"},
+		transcription = {alias_of = "ts", deprecated = true},
 		norm = true,
-		normalization = {alias_of = "norm"},
+		normalization = {alias_of = "norm", deprecated = true},
 		normurl = true,
-		normalizationurl = {alias_of = "normurl"},
+		normalizationurl = {alias_of = "normurl", deprecated = true},
 		sc = script,
 		normsc = script,
 		sort = true,
@@ -3049,7 +3060,7 @@ local function get_args(frame_args, parent_args, require_lang)
 		t = true,
 		turl = true,
 		translation = alias_of_t,
-		translationurl = {alias_of = "turl"},
+		translationurl = {alias_of = "turl", deprecated = true},
 		gloss = alias_of_t,
 		q = {type = "qualifier"},
 		qq = {type = "qualifier"},
@@ -3637,7 +3648,8 @@ or `false`.
 export.param_groups = {
 	{main = "text", main_aliases = {"passage"},
 		control_default = true,
-		associated_params = {{"norm", "normalization"}, {"normurl", "normalizationurl"}, {"ll"}}},
+		associated_params = {{"norm", "normalization"}, {"normurl", "normalizationurl"},
+			"q", "qq", "l", "ll", "ref", "addl"}},
 	{main = "t", main_aliases = {"translation", "gloss"},
 		-- Don't default copyt to true if t= or translation= given in direct args to avoid alias errors.
 		control_default = function(data)
@@ -3792,9 +3804,8 @@ the resulting parameter be unspecified.) Note that this does not apply to transl
 a hyphen has a special meaning, i.e. it disables automatic transliteration.
 
 The control parameters work as follows:
-* The following parameters are always copied as-is: {{para|brackets}}, {{para|usenodot}}, {{para|nodot}},
-  {{para|ascite}}, {{para|asquote}}, {{para|norm}}~{{para|normalization}}, {{para|normurl}}~{{para|normalizationurl}}
-  and {{para|ll}}.
+* The following parameters are always copied as-is: {{para|mention}}, {{para|variant}}, {{para|brackets}},
+  {{para|usenodot}}, {{para|nodot}}, {{para|ascite}} and {{para|asquote}}.
 * The {{para|footer}} parameter is automatically copied and surrounded by a call to {{tl|small}}. There are also
   several associated control parameters:
 ** If you need to specify a footer in the call to `##call_template`, use {{para|footer_pre}} to specify a value that
@@ -3863,9 +3874,10 @@ group's copy control parameter.
 {{#invoke:quote|make_param_group_table}}
 
 Finally, if the boolean {{para|copyorig}} control parameter is true, the following original-text-related parameters are
-copied: {{para|origtext}}, {{para|origurl}}, {{para|orignorm}}, {{para|orignormurl}} and {{para|origll}}; also
-{{para|origtr}} and {{para|origsubst}} if control group {{para|tr}} is copied; also {{para|origts}} if control group
-{{para|ts}} is copied; and also {{para|origsc}} and {{para|orignormsc}} if control group {{para|sc}} is copied.
+copied: {{para|origtext}}, {{para|origurl}}, {{para|orignorm}}, {{para|orignormurl}}, {{para|origq}}, {{para|origqq}},
+{{para|origl}}, {{para|origll}}, {{para|origref}} and {{para|origaddl}}; also {{para|origtr}} and {{para|origsubst}} if
+control group {{para|tr}} is copied; also {{para|origts}} if control group {{para|ts}} is copied; and also
+{{para|origsc}} and {{para|orignormsc}} if control group {{para|sc}} is copied.
 
 If you call `##call_template` from Lua code, you should still pass in the invocation frame as the first argument;
 use `mw.getCurrentFrame()` if necessary to fetch it. In addition, you can override the direct arguments (which default
@@ -3947,9 +3959,7 @@ function export.call_template(frame, direct_args, parent_args)
 
 	-- Parameters that can be used during template declaration or included in template calls.
 	-- If the template is called with param=- it will set any declared value to nil.
-	local params_to_copy = {"brackets", "mention", "variant", "usenodot", "nodot", "ascite", "asquote",
-		{"norm", "normalization"}, {"normurl", "normalizationurl"}, {"ll"},
-	}
+	local params_to_copy = {"mention", "variant", "brackets", "usenodot", "nodot", "ascite", "asquote"}
 	local param_manual_aliases = {}
 	local control_values = {}
 	local params_where_hyphen_has_meaning = {}
@@ -4041,7 +4051,8 @@ function export.call_template(frame, direct_args, parent_args)
 	end
 
 	if iargs.copyorig then
-		extend(params_to_copy, {"origtext", "origurl", "orignorm", "orignormurl", {"origll"}})
+		extend(params_to_copy, {"origtext", "origurl", "orignorm", "orignormurl", "origq", "origqq", "origl", "origll",
+			"origref", "origaddl"})
 		if control_values.copytr then
 			extend(params_to_copy, {"origtr", "origsubst"})
 		end
