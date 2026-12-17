@@ -16,7 +16,6 @@ and quote, and in turn calls this module to display the quote.
 local debug_track_module = "Module:debug/track"
 local decorations_module = "Module:decorations"
 local links_module = "Module:links"
-local scripts_module = "Module:scripts"
 local script_utilities_module = "Module:script utilities"
 local string_utilities_module = "Module:string utilities"
 local utilities_module = "Module:utilities"
@@ -28,22 +27,25 @@ local rsubn = m_str_utils.gsub
 local rsplit = m_str_utils.split
 local rfind = m_str_utils.find
 local uupper = m_str_utils.upper
-local ulen = m_str_utils.len
-local u = m_str_utils.char
 
 local translit_data = mw.loadData("Module:transliteration/data")
 local needs_translit = translit_data[1]
 
-local BRACKET_SUB = u(0xFFF0)
 local original_text = "<small>''original:''</small> "
 
--- 100 more or less corresponds to the setting of 30 for the example text alone as formerly used in
--- {{hi-x}} and {{ur-x}}, taking into account transliteration, gloss and formatting characters.
--- FIXME: We should have different widths for desktop vs. mobile and generate the appropriate CSS so
--- both are handled correctly.
-local MAX_INLINE_WIDTH = 100 -- In characters. HACK! FIXME! Do this a better way.
--- List of scripts whose characters are double-width/full-width.
-local double_width_scripts = {"Hani", "Hrkt", "Hang"}
+local layout_classes = {
+	text = "usex-text",
+	lines = "usex-lines",
+	line = "usex-line",
+	sep = "usex-sep",
+}
+
+local separators = {
+	dash = " ― ",
+	space = " ",
+	open = " (",
+	paren = ")",
+}
 
 -- microformat classes, see https://phabricator.wikimedia.org/T138709
 local css_classes = {
@@ -101,27 +103,6 @@ end
 
 local function span(class, text) return wrap('span', class, text) end
 local function div(class, text) return wrap('div', class, text) end
-
--- Remove any HTML from the formatted text and resolve links, since the extra characters don't contribute to the
--- displayed length.
-local function convert_to_raw_text(text)
-	text = rsub(text, "<.->", "")
-	if text:find("%[%[") then
-		text = require(links_module).remove_links(text)
-	end
-	return text
-end
-
-local function get_character_width(text)
-	local charsets = {}
-	for _, script in ipairs(double_width_scripts) do
-		table.insert(charsets, require(scripts_module).getByCode(script):getCharacters())
-	end
-	local single_width_chars = ulen(rsub(text, "[" .. table.concat(charsets) .. "]", ""))
-	local total_chars = ulen(text)
-	local double_width_chars = total_chars - single_width_chars
-	return single_width_chars + 2 * double_width_chars
-end
 
 --[==[
 Apply the substitutions in `subst` (from the {{para|subst}} parameter or similar) to the usex or quotation in
@@ -604,156 +585,88 @@ function export.format_uxquote(data)
 		end
 	end
 
-	local function generate_inline_uxquote()
-		local result = {}
-		local function ins(text)
-			table.insert(result, text)
+	local layout = data.inline == "auto" and "auto" or data.inline and "inline" or "multiline"
+
+	local function annotation_lines(obj)
+		local lines = {}
+		if obj.norm then
+			table.insert(lines, {text = obj.norm, sep = "space"})
 		end
-
-		ins(uxquote_obj.formatted)
-
-		ins(format_audio(audio))
-
-		local function insert_annotations(obj)
-			if obj.norm then
-				ins(" " .. obj.norm)
-			end
-			if obj.tr or obj.ts then
-				ins(" ―")
-				if obj.tr then
-					ins(" " .. obj.tr)
-				end
-				if obj.ts then
-					ins(" " .. obj.ts)
-				end
-			end
+		if obj.tr then
+			table.insert(lines, {text = obj.tr, sep = "dash"})
 		end
-
-		insert_annotations(uxquote_obj)
-
-		if orig_obj then
-			ins(" (")
-			ins("[" .. original_text .. orig_obj.formatted .. "]")
-			insert_annotations(orig_obj)
-			ins(")")
+		if obj.ts then
+			table.insert(lines, {text = obj.ts, sep = obj.tr and "space" or "dash"})
 		end
-
-		if translation then
-			ins(" ― " .. translation)
-		end
-
-		if lit then
-			ins(" " .. lit)
-		end
-
-		if source then
-			ins(" " .. source)
-		end
-
-		if footer then
-			ins(" " .. footer)
-		end
-
-		if data.brackets then
-			ins("]")
-		end
-
-		return table.concat(result)
+		return lines
 	end
 
-	local function generate_multiline_uxquote()
-		local result = {}
-		local function ins(text)
-			table.insert(result, text)
+	local lines = annotation_lines(uxquote_obj)
+	if orig_obj then
+		table.insert(lines, {text = "[" .. original_text .. orig_obj.formatted .. "]", sep = "open"})
+		local orig_lines = annotation_lines(orig_obj)
+		if orig_lines[1] then
+			table.insert(lines, {sublines = orig_lines})
 		end
-
-		ins(uxquote_obj.formatted)
-
-		ins(format_audio(audio))
-
-		local any_uxquote_annotations = uxquote_obj.tr or uxquote_obj.ts or uxquote_obj.norm or translation or lit
-		local any_orig_annotations = orig_obj and (orig_obj.tr or orig_obj.ts or orig_obj.norm)
-		if any_uxquote_annotations or orig_obj or source or footer then
-			ins("<dl>")
-
-			local function insert_dd(text)
-				if text then
-					ins("<dd>")
-					ins(text)
-					if data.brackets then
-						ins(BRACKET_SUB)
-					end
-					ins("</dd>")
-				end
-			end
-
-			insert_dd(uxquote_obj.norm)
-			insert_dd(uxquote_obj.tr)
-			insert_dd(uxquote_obj.ts)
-
-			if orig_obj then
-				insert_dd("[" .. original_text .. orig_obj.formatted .. "]")
-				if any_orig_annotations then
-					ins("<dd><dl>")
-					insert_dd(orig_obj.norm)
-					insert_dd(orig_obj.tr)
-					insert_dd(orig_obj.ts)
-					ins("</dl></dd>")
-				end
-			end
-
-			if translation then
-				insert_dd(translation .. format_url(translationurl, translationurlparam or "translationurl"))
-			end
-			insert_dd(lit)
-
-			if source or footer then
-				if any_uxquote_annotations then
-					ins("<dd><dl>")
-				end
-				insert_dd(source)
-				insert_dd(footer)
-				if any_uxquote_annotations then
-					ins("</dl></dd>")
-				end
-			end
-
-			ins("</dl>")
-		elseif data.brackets then
-			ins(BRACKET_SUB)
-		end
-
-		result = table.concat(result)
-		if data.brackets then
-			result = result:gsub("^(.*)" .. BRACKET_SUB, "%1]"):gsub(BRACKET_SUB, "")
-		end
-
-		return result
+		lines[#lines].close = "paren"
 	end
-
-	local is_inline
-	local result
-	if data.inline == "auto" then
-		result = generate_inline_uxquote()
-		if get_character_width(convert_to_raw_text(result)) > MAX_INLINE_WIDTH then
-			result = generate_multiline_uxquote()
-			is_inline = false
-		else
-			is_inline = true
+	if translation then
+		if layout ~= "inline" then
+			translation = translation .. format_url(translationurl, translationurlparam or "translationurl")
 		end
-	elseif data.inline then
-		result = generate_inline_uxquote()
-		is_inline = true
+		table.insert(lines, {text = translation, sep = "dash"})
+	end
+	if lit then
+		table.insert(lines, {text = lit, sep = "space"})
+	end
+	local source_footer = {}
+	if source then
+		table.insert(source_footer, {text = source, sep = "space"})
+	end
+	if footer then
+		table.insert(source_footer, {text = footer, sep = "space"})
+	end
+	if source_footer[1] and (uxquote_obj.tr or uxquote_obj.ts or uxquote_obj.norm or translation or lit) then
+		table.insert(lines, {sublines = source_footer})
 	else
-		result = generate_multiline_uxquote()
-		is_inline = false
+		for _, line in ipairs(source_footer) do
+			table.insert(lines, line)
+		end
 	end
 
-	local class = quote and css_classes.container_quotation or css_classes.container_ux
+	local block = layout ~= "inline"
+	local format_lines
+
+	local function format_line(line, bracket)
+		local content = line.text and span(layout_classes.text, line.text .. bracket) or
+			format_lines(line.sublines, bracket)
+		if block then
+			return ('<dd class="%s"%s%s>%s</dd>'):format(layout_classes.line,
+				line.sep and (' data-sep="%s"'):format(line.sep) or "",
+				line.close and (' data-close="%s"'):format(line.close) or "", content)
+		end
+		return span(layout_classes.line, (line.sep and span(layout_classes.sep, separators[line.sep]) or "") ..
+			content .. (line.close and span(layout_classes.sep, separators[line.close]) or ""))
+	end
+
+	function format_lines(lines, bracket)
+		local result = {}
+		for i, line in ipairs(lines) do
+			result[i] = format_line(line, i == #lines and bracket or "")
+		end
+		return wrap(block and "dl" or "span", layout_classes.lines, table.concat(result))
+	end
+
+	local text = uxquote_obj.formatted .. format_audio(audio)
+	local bracket = data.brackets and span((quote and "quote" or "cite") .. "-mention-brac", "]") or ""
+	local result = lines[1] and span(layout_classes.text, text) .. format_lines(lines, bracket) or
+		span(layout_classes.text, text .. bracket)
+
+	local class = (quote and css_classes.container_quotation or css_classes.container_ux) .. " usex-" .. layout
 	if data.class then
 		class = class .. " " .. data.class
 	end
-	result = (is_inline and span or div)(class, result)
+	result = (block and div or span)(class, result)
 	return result .. require(utilities_module).format_categories(categories, lang, sortkey)
 end
 
