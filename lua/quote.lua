@@ -3111,6 +3111,7 @@ local function get_args(frame_args, parent_args, require_lang)
 		usenodot = boolean,
 		nodot = boolean,
 		inline = boolean,
+		collapsed = boolean,
 
 		asquote = boolean,
 		ascite = boolean,
@@ -3356,6 +3357,7 @@ local function get_quote(args, is_cite)
 			lang = lang,
 			termlang = termlang,
 			brackets = args.brackets or args.mention,
+			collapsed = args.collapsed,
 			footer = args.footer,
 			quote = "quote-meta",
 			noreq = args.noreq,
