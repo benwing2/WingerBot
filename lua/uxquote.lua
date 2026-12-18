@@ -179,11 +179,15 @@ the following fields are recognized in `data` (all are optional except as marked
 * `categories`: List to insert categories into (REQUIRED).
 * `example_type`: Either "quotation" (if `quote` specified) or "usage example" (otherwise) (REQUIRED).
 
-On output, return an object with four fields:
-* `formatted`: Formatted uxquote, including attached decorations (qualifiers, labels and references). Always present.
-* `tr`: Formatted transliteration; may be nil.
-* `ts`: Formatted transcription; may be nil.
-* `norm`: Formatted normalized version of uxquote; may be nil.
+On output, return an object with four fields, each a list of formatted text objects (empty if absent):
+* `formatted`: Formatted uxquote, including attached decorations (qualifiers, labels and references). Currently always
+  contains exactly one object, including a maintenance message if the primary text is missing.
+* `tr`: Formatted transliteration.
+* `ts`: Formatted transcription.
+* `norm`: Formatted normalized version of uxquote.
+Each object has a `text` field containing the formatted text and a `lang` field containing the language object.
+Primary and normalized text objects also have a `sc` field containing the script object. Layout information such as
+separators and indentation is not part of these objects. Currently each list contains at most one object.
 ]=]
 local function process_uxquote_text(data)
 	local lang = data.lang
@@ -362,10 +366,10 @@ local function process_uxquote_text(data)
 	end
 
 	return {
-		formatted = text,
-		tr = tr,
-		ts = ts,
-		norm = norm
+		formatted = {{text = text, lang = lang, sc = sc}},
+		tr = tr and {{text = tr, lang = lang}} or {},
+		ts = ts and {{text = ts, lang = lang}} or {},
+		norm = norm and {{text = norm, lang = lang, sc = normsc}} or {}
 	}
 end
 
@@ -589,21 +593,21 @@ function export.format_uxquote(data)
 
 	local function annotation_lines(obj)
 		local lines = {}
-		if obj.norm then
-			table.insert(lines, {text = obj.norm, sep = "space"})
+		for _, norm in ipairs(obj.norm) do
+			table.insert(lines, {text = norm.text, sep = "space"})
 		end
-		if obj.tr then
-			table.insert(lines, {text = obj.tr, sep = "dash"})
+		for _, tr in ipairs(obj.tr) do
+			table.insert(lines, {text = tr.text, sep = "dash"})
 		end
-		if obj.ts then
-			table.insert(lines, {text = obj.ts, sep = obj.tr and "space" or "dash"})
+		for _, ts in ipairs(obj.ts) do
+			table.insert(lines, {text = ts.text, sep = obj.tr[1] and "space" or "dash"})
 		end
 		return lines
 	end
 
 	local lines = annotation_lines(uxquote_obj)
 	if orig_obj then
-		table.insert(lines, {text = "[" .. original_text .. orig_obj.formatted .. "]", sep = "open"})
+		table.insert(lines, {text = "[" .. original_text .. orig_obj.formatted[1].text .. "]", sep = "open"})
 		local orig_lines = annotation_lines(orig_obj)
 		if orig_lines[1] then
 			table.insert(lines, {sublines = orig_lines})
@@ -626,7 +630,7 @@ function export.format_uxquote(data)
 	if footer then
 		table.insert(source_footer, {text = footer, sep = "space"})
 	end
-	if source_footer[1] and (uxquote_obj.tr or uxquote_obj.ts or uxquote_obj.norm or translation or lit) then
+	if source_footer[1] and (uxquote_obj.tr[1] or uxquote_obj.ts[1] or uxquote_obj.norm[1] or translation or lit) then
 		table.insert(lines, {sublines = source_footer})
 	else
 		for _, line in ipairs(source_footer) do
@@ -657,7 +661,7 @@ function export.format_uxquote(data)
 		return wrap(block and "dl" or "span", layout_classes.lines, table.concat(result))
 	end
 
-	local text = uxquote_obj.formatted .. format_audio(audio)
+	local text = uxquote_obj.formatted[1].text .. format_audio(audio)
 	local bracket = data.brackets and span((quote and "quote" or "cite") .. "-mention-brac", "]") or ""
 	local result = lines[1] and span(layout_classes.text, text) .. format_lines(lines, bracket) or
 		span(layout_classes.text, text .. bracket)
