@@ -154,6 +154,18 @@ table.prettytable caption {
 	font-style: italic;
 }
 
+/* Additional orthographic variants align with the primary text, not its annotations. */
+.usex-multiline > .usex-lines > .usex-primary-variant,
+.usex-auto > .usex-lines > .usex-primary-variant {
+	margin-inline-start: 0;
+}
+
+.usex-annotation {
+	font-size: smaller;
+	font-style: normal;
+	font-weight: normal;
+}
+
 /* {{uxa}} and {{coa}}: on one line when the usex fits, else one line for each part */
 .usex-auto {
 	--usex-indent: 1.6em;
@@ -204,6 +216,10 @@ table.prettytable caption {
 		--usex-auto-at: var(--usex-indent);
 	}
 
+	.usex-auto > .usex-lines > .usex-primary-variant > .usex-text {
+		--usex-auto-at: 0px;
+	}
+
 	.usex-auto > .usex-lines > .usex-line > .usex-lines > .usex-line > .usex-text {
 		--usex-auto-at: calc(2 * var(--usex-indent));
 	}
@@ -229,6 +245,11 @@ table.prettytable caption {
 	.usex-auto > .usex-lines > .usex-line[data-sep="dash"]::before,
 	.usex-auto > .usex-lines > .usex-line > .usex-lines > .usex-line[data-sep="dash"]::before {
 		content: " ― ";
+	}
+
+	.usex-auto > .usex-lines > .usex-line[data-sep="slash"]::before,
+	.usex-auto > .usex-lines > .usex-line > .usex-lines > .usex-line[data-sep="slash"]::before {
+		content: " ／ ";
 	}
 
 	.usex-auto > .usex-lines > .usex-line[data-sep="space"]::before,
