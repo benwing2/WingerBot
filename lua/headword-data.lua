@@ -6,8 +6,34 @@ local data = {}
 
 ------ 1. Lists which are converted into sets. ------
 
--- Zero-plurals (i.e. invariable plurals).
-local irregular_plurals = list_to_set({
+--[==[ var:
+Large pages where we disable label tracking, red link checking and similar.
+]==]
+data.large_pages = list_to_set {
+	-- pages that consistently hit timeouts
+	"a",
+	-- pages that sometimes hit timeouts
+	"A",
+	"baba",
+	"de",
+	"e",
+	"i",
+	"lima",
+	"o",
+	"u",
+	"и",
+	"山",
+	"子",
+	"月",
+	"一",
+	"人",
+}
+
+--[==[ var:
+Map from singular to plural, and from plural to itself, for recognized parts of speech with irregular plurals. Most of
+these are invariable plurals, e.g. `kanji` is its own plural; but we also have `mora` plural `morae`.
+]==]
+data.irregular_plurals = list_to_set({
 	"cmavo",
 	"cmene",
 	"fu'ivla",
@@ -26,6 +52,8 @@ local irregular_plurals = list_to_set({
 	return item
 end)
 
+local irregular_plurals = data.irregular_plurals
+
 -- Irregular non-zero plurals AND any regular plurals where the singular ends in "s",
 -- because the module assumes that inputs ending in "s" are plurals. The singular and
 -- plural both need to be added, as the module will generate a default plural if
@@ -36,8 +64,16 @@ for sg, pl in next, {
 	irregular_plurals[sg], irregular_plurals[pl] = pl, pl
 end
 
-data.irregular_plurals = irregular_plurals
-
+--[==[ var:
+Recognized lemmas. If the part of speech in {{tl|head}} is set to one of these or its singular equivalent, the category
+'LANG lemmas' will automatically be added. If the part of speech is not a singular or plural lemma or non-lemma form and
+is not an abbreviation that expands to a recognized lemma or non-lemma form, the page will be added to various tracking
+categories:
+* [[Special:WhatLinksHere/Wiktionary:Tracking/headword/unrecognized pos]]
+* [[Special:WhatLinksHere/Wiktionary:Tracking/headword/unrecognized pos/LANG]]
+* [[Special:WhatLinksHere/Wiktionary:Tracking/headword/unrecognized pos/pos/POS]]
+* [[Special:WhatLinksHere/Wiktionary:Tracking/headword/unrecognized pos/pos/POS/LANG]]
+]==]
 data.lemmas = list_to_set{
 	"abbreviations",
 	"acronyms",
@@ -110,14 +146,18 @@ data.lemmas = list_to_set{
 	"verbs",
 }
 
+--[==[ var:
+Recognized non-lemma forms. If the part of speech in {{tl|head}} is set to one of these or its singular equivalent, the
+category 'LANG non-lemma forms' will automatically be added. If the part of speech is not a singular or plural lemma or
+non-lemma form and is not an abbreviation that expands to a recognized lemma or non-lemma form, the page will be added
+to various tracking categories; see the documentation of `data.lemmas`.
+]==]
 data.nonlemmas = list_to_set{
 	"active participle forms",
 	"active participles",
 	"adjectival participles",
-    "adjective case forms",
 	"adjective forms",
-	"adjective feminine forms",
-	"adjective plural forms",
+	"adjective feminine forms", -- FIXME, remove this
 	"adverb forms",
 	"adverbial participles",
 	"agent participles",
@@ -131,9 +171,7 @@ data.nonlemmas = list_to_set{
 	"conjunction forms",
 	"contractions",
 	"converbs",
-	"determiner comparative forms",
 	"determiner forms",
-	"determiner superlative forms",
 	"diminutive nouns",
 	"elative adjectives",
 	"equative adjective forms",
@@ -147,13 +185,8 @@ data.nonlemmas = list_to_set{
 	"misspellings",
 	"negative participles",
 	"nominal participles",
-	"noun case forms",
-	"noun dual forms",
+	"noun construct forms", -- FIXME, remove this
 	"noun forms",
-	"noun paucal forms",
-	"noun plural forms",
-	"noun possessive forms",
-	"noun singulative forms",
 	"numeral forms",
 	"participles",
 	"participle forms",
@@ -168,7 +201,6 @@ data.nonlemmas = list_to_set{
 	"perfect participles",
 	"perfect passive participles",
 	"pinyin",
-	"plurals",
 	"postposition forms",
 	"prefix forms",
 	"preposition contractions",
@@ -180,9 +212,7 @@ data.nonlemmas = list_to_set{
 	"present passive participles",
 	"preverb forms",
 	"pronoun forms",
-	"pronoun possessive forms",
 	"proper noun forms",
-	"proper noun plural forms",
 	"rafsi",
 	"romanizations",
 	"root forms",
@@ -196,12 +226,19 @@ data.nonlemmas = list_to_set{
 	"verbal nouns",
 }
 
--- These langauges will not have links to separate parts of the headword.
+--[==[ var:
+List of languages that will not have links to separate parts of the headword.
+]==]
 data.no_multiword_links = list_to_set{
 	"zh",
 }
 
--- These languages will not have "LANG multiword terms" categories added.
+--[==[ var:
+List of languages that will not have `LANG multiword terms` categories added. There are various reasons why languages
+are in this list: (a) words are written without spaces between them; (b) syllables are written with spaces between them;
+(c) variant reconstructions are notated with a tilde surrounded by spaces; (d) the language is a sign language, where
+pagenames are multiword descriptions of the gesture(s) required to make an individual sign; (e) some other weirdnesses.
+]==]
 data.no_multiword_cat = list_to_set{
 	-------- Languages without spaces between words (sometimes spaces between phrases) --------
 	"blt", -- Tai Dam
@@ -402,7 +439,10 @@ data.no_multiword_cat = list_to_set{
 	"zsl",
 }
 
--- In these languages, the hyphen is not considered a word separator for the "multiword terms" category.
+--[==[ var:
+List of languages where a hyphen is not considered a word separator for the `LANG multiword terms` category. There are
+numerous reasons why languages are in this list; by each language should be listed the reason for inclusion.
+]==]
 data.hyphen_not_multiword_sep = list_to_set{
 	"akk", -- Akkadian; hyphens between syllables
 	"akl", -- Aklanon; hyphens for mid-word glottal stops
@@ -410,9 +450,10 @@ data.hyphen_not_multiword_sep = list_to_set{
 	"ceb", -- Cebuano; hyphens for mid-word glottal stops
 	"cnk", -- Khumi Chin; hyphens used in single words
 	"cpi", -- Chinese Pidgin English; Chinese-derived words with hyphens between syllables
-	"de", -- too many false positives
+	"de", -- German; too many false positives
 	"esx-esk-pro", -- hyphen used to separate morphemes
 	"fi", -- Finnish; hyphen used to separate components in compound words if the final and initial vowels match, respectively
+	"gd", -- Scottish Gaelic; too many false positives like [[a-chianaibh]], [[a-nìos]], [[an-dè]] and other adverbs in a- and an-
 	"hil", -- Hiligaynon; hyphens for mid-word glottal stops
 	"hnn", -- Hanunoo; too many false positives
 	"ilo", -- Ilocano; hyphens for mid-word glottal stops
@@ -427,13 +468,20 @@ data.hyphen_not_multiword_sep = list_to_set{
 	"yo", -- Yoruba; hyphens used to show lengthened nasal vowels
 }
 
--- These languages will not have "LANG masculine nouns" and similar categories added.
+--[==[ var:
+List of languages that will not have `LANG masculine nouns` and similar categories added. Generally, these languages are
+lacking gender but use the gender field for other purposes. (This is a massive hack and should be changed.)
+]==]
 data.no_gender_cat = list_to_set{
 	-- Languages without gender but which use the gender field for other purposes
 	"ja",
 	"th",
 }
 
+--[==[ var:
+List of languages where [[Module:headword]] should not attempt to generate a transliteration even if the term is written
+in a non-Latin script. FIXME: Notate reasons why each language is in this list.
+]==]
 data.notranslit = list_to_set{
 	"ams",
 	"az",
@@ -498,24 +546,25 @@ data.notranslit = list_to_set{
 	"zhx-tai",
 }
 
--- Script codes for which a script-tagged display title will be added.
+--[==[ var:
+Languages where we track all direct uses of {{tl|head}} in place of a language-specific template, such as
+{{tl|en-head}}, {{tl|hi-head}}, {{tl|sa-head}}, {{tl|tl-head}}.
+]==]
+data.track_head_template = list_to_set{
+	-- "en", -- when the time comes?
+	"hi",
+	"sa",
+	"tl",
+}
+
+--[==[ var:
+List of script codes for which a script-tagged display title will be added.
+]==]
 data.toBeTagged = list_to_set{
 	"Ahom",
 	"Arab",
 		"fa-Arab",
-		"glk-Arab",
-		"kk-Arab",
-		"ks-Arab",
-		"ku-Arab",
-		"mzn-Arab",
-		"ms-Arab",
-		"ota-Arab",
-		"pa-Arab",
-		"ps-Arab",
-		"sd-Arab",
-		"tt-Arab",
-		"ug-Arab",
-		"ur-Arab",
+		"Aran",
 	"Armi",
 	"Armn",
 	"Avst",
@@ -549,7 +598,6 @@ data.toBeTagged = list_to_set{
 	"Goth",
 	"Grek",
 		"Polyt",
-		"polytonic",
 	"Gujr",
 	"Guru",
 	"Hang",
@@ -571,8 +619,6 @@ data.toBeTagged = list_to_set{
 	"Latn",
 		"Latf",
 		"Latg",
-		"Latnx",
-		"Latinx",
 		"pjt-Latn",
 	"Lepc",
 	"Limb",
@@ -646,9 +692,11 @@ data.toBeTagged = list_to_set{
 	"Rumin",
 }
 
--- Parts of speech which will not be categorised in categories like "English terms spelled with É" if
--- the term is the character in question (e.g. the letter entry for English [[é]]). This contrasts with
--- entries like the French adjective [[m̂]], which is a one-letter word spelled with the letter.
+--[==[ var:
+Parts of speech which will not be categorised in categories like `English terms spelled with É` if the term is the
+character in question (e.g. the letter entry for English [[é]]). This contrasts with entries like the French adjective
+[[m̂]], which is a one-letter word spelled with the letter.
+]==]
 data.pos_not_spelled_with_self = list_to_set{
 	"diacritical marks",
 	"Han characters",
@@ -671,50 +719,115 @@ data.pos_not_spelled_with_self = list_to_set{
 
 ------ 2. Lists not converted into sets. ------
 
--- Recognized aliases for parts of speech (param 2=). Key is the short form and value is the canonical singular (not
--- pluralized) form. It is singular so that the same table can be used in [[Module:form of]] for the p=/POS= param
--- and [[Module:links]] for the pos= param.
+--[==[ var:
+List of languages that will default to `sccat` being true, i.e. categories like `LANG POS in SCRIPT script` will
+automatically be generated. This can be overridden using {{para|sccat|0}} in {{tl|head}} or setting `sccat` to
+{false} in Lua. If the value on the right-hand side is {true}, such categories will be generated for all scripts. If
+{false}, no categories will be generated (this is useful for etym languages that override the spec of their parent). If
+a list of scripts, such categories will be generated only for the specified scripts. If a list of scripts where the
+first element is {"not"}, such categories will be generated for all scripts ''except'' the specified scripts.
+]==]
+data.default_sccat = {
+	["af"] = {"not", "Latn"},
+	["az"] = {"not", "Latn"},
+	["inc-apa"] = true,
+	["inc-ash"] = true,
+	["kfr"] = true,
+	["ks"] = true,
+	["mr"] = true,
+	["mwr"] = true,
+	["inc-oaw"] = true,
+	["inc-ohi"] = true,
+	["omr"] = true,
+	["inc-opa"] = true,
+	["phr"] = true,
+	["pi"] = true,
+	["pra"] = true,
+	["sa"] = true,
+	["skr"] = true,
+	["sd"] = true,
+	["yi"] = {"not", "Hebr"},
+}
+
+--[==[ var:
+Recognized aliases for parts of speech (param 2=). Key is the short form and value is the canonical singular (not
+pluralized) form. It is singular so the same table can be used in [[Module:form of]] for the {{para|p}}/{{para|POS}}
+param and [[Module:links]] for the pos= param. Note that any part of speech, abbreviated or not, can be suffixed with
+`f` to generate the corresponding non-lemma form part of speech, such as `adjf`, `af` or `adjectivef` for
+`adjective form`, and `nounf` or `nf` for `noun form`. This expansion happens even when it does not make sense for the
+given part of speech (e.g. `pclf` expands to `particle form` and `symf` expands to `symbol form`), and currently also,
+at least in [[Module:headword]] (but not [[Module:links]]), even if the part before the `f` is not a recognized part of
+speech or abbreviation (hence `nerf` expands to `ner form`).
+]==]
 data.pos_aliases = {
 	a = "adjective",
 	adj = "adjective",
 	adv = "adverb",
 	art = "article",
-	det = "determiner",
-	cnum = "cardinal number",
+	aug = "augmentative",
+	cls = "classifier",
 	compadj = "comparative adjective",
 	compadv = "comparative adverb",
+	compdet = "comparative determiner",
+	comppron = "comparative pronoun",
 	conj = "conjunction",
+	contr = "contraction",
 	conv = "converb",
+	det = "determiner",
+	dim = "diminutive",
+	infin = "infinitive", -- not inf, which is ambiguous due to infixes
 	int = "interjection",
 	interj = "interjection",
 	intj = "interjection",
 	n = "noun",
+	-- the next two support Algonquian languages; see also vii/vai/vti/vta below
+	na = "animate noun",
+	ni = "inanimate noun",
 	num = "numeral",
 	part = "participle",
+	pastpart = "past participle",
+	pastptcp = "past participle",
 	pcl = "particle",
 	phr = "phrase",
 	pn = "proper noun",
 	postp = "postposition",
 	pref = "prefix",
 	prep = "preposition",
+	prepphr = "prepositional phrase",
+	prespart = "present participle",
+	presptcp = "present participle",
 	pron = "pronoun",
 	prop = "proper noun",
 	proper = "proper noun",
 	propn = "proper noun",
-	onum = "ordinal number",
+	ptcp = "participle",
 	rom = "romanization",
+	roman = "romanization",
+	romanisation = "romanization",
+	romanisations = "romanization",
 	suf = "suffix",
 	supadj = "superlative adjective",
 	supadv = "superlative adverb",
+	supdet = "superlative determiner",
+	suppron = "superlative pronoun",
+	sym = "symbol",
 	v = "verb",
 	vb = "verb",
 	vi = "intransitive verb",
+	vm = "modal verb",
 	vt = "transitive verb",
-	vti = "transitive and intransitive verb",
+	-- the next four support Algonquian languages
+	vii = "inanimate intransitive verb",
+	vai = "animate intransitive verb",
+	vti = "transitive inanimate verb",
+	vta = "transitive animate verb",
 }
 
--- Parts of speech for which categories like "German masculine nouns" or "Russian imperfective verbs"
--- will be generated if the headword is of the appropriate gender/number.
+--[==[ var:
+Map of parts of speech for which categories like `German masculine nouns` or `Russian imperfective verbs` will be
+generated if the headword is of the appropriate gender/number. The map is used to canonicalize parts of speech for
+categorization purposes; specifically, proper nouns categorizes like nouns.
+]==]
 data.pos_for_gender_number_cat = {
 	["nouns"] = "nouns",
 	["proper nouns"] = "nouns",
@@ -723,10 +836,47 @@ data.pos_for_gender_number_cat = {
 	["verbs"] = "verbs",
 }
 
+--[==[ var:
+Lower limit for a "long" word in a particular language. Used to categorize terms into e.g.
+[[:Category:Long English words]] automatically. Languages with no mapping here do not get categorized.
+]==]
+data.long_word_thresholds = {
+    ["af"] = 20,
+    ["bg"] = 20,
+    ["cy"] = 25,
+    ["de"] = 20,
+    ["en"] = 25,
+    ["es"] = 20,
+    ["fr"] = 20,
+    ["ka"] = 20,
+    ["sv"] = 20,
+    ["tl"] = 25,
+}
+
 ------ 3. Page-wide processing (so that it only needs to be done once per page). ------
+
+--[==[ var:
+Structure describing current page. The return value is an object of the form returned by
+[[Module:headword/page#process_page]], and is described in detail there.
+]==]
 data.page = require(headword_page_module).process_page()
--- Fuckme, random references to data.pagename and data.encoded_pagename are scattered throughout the codebase. FIXME!
+-- Set some page properties directly on `data` for ease of use.
+--[==[ var:
+Logical subpagename of the current page, i.e. equivalent to `{{SUBPAGENAME}}` but properly handling
+unsupport pagenames, mammoth pages and the like. As a subpagename, does not include the namespace or anything
+before a slash in non-mainspace. For example, [[Reconstruction:Proto-Germanic/sunuz]] returns {"sunuz"}.
+]==]
 data.pagename = data.page.pagename
+--[==[ var:
+Like `##data.pagename` but with certain characters replaced by their HTML entity equivalents. The specific
+characters replaced are found in [[Module:string utilities]] but are likely to be
+* double quote, replaced with `&amp;quot;`;
+* ampersand, replaced with `&amp;amp;`;
+* single quote, replaced with `&amp;#039;`;
+* less-than sign, replaced with `&amp;lt;`;
+* greater-than sign, replaced with `&amp;gt;`;
+* no-break space, replaced with `&amp;nbsp;`.
+]==]
 data.encoded_pagename = data.page.encoded_pagename
 
 return data

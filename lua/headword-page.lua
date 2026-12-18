@@ -856,11 +856,14 @@ function export.process_page(pagename, no_fetch_content)
 			if level > 2 then
 				return
 			end
-			local name = heading:get_name()
-			-- heading:get_name() will return nil if there are any newline characters in the preprocessed heading name (e.g. from an expanded template). In such cases, the preprocessor section count still increments (since it's calculated pre-expansion), but the heading will fail, so the L2 count shouldn't be incremented.
-			if name == nil then
-				return
+			-- Headings built from templates aren't expanded, as in handle_template. A language name is plain text.
+			for i = 1, #heading do
+				if type(heading[i]) ~= "string" then
+					new_cats["Pages with nonstandard language headings"] = true
+					return
+				end
 			end
+			local name = heading:get_name()
 			L2_list_len = L2_list_len + 1
 			L2_list[L2_list_len] = name
 			L2_sections[heading.section] = name
@@ -885,6 +888,19 @@ function export.process_page(pagename, no_fetch_content)
 		end
 		
 		local function handle_template(template)
+			-- Template names built from other templates aren't expanded. In {{#switch:{{pagename}}|...}}, expanding
+			-- {{pagename}} loads [[Module:headword/data]], which is still running this function, and the
+			-- recursion only stops at the expansion depth limit. A parser function's name is the literal text
+			-- up to the colon, so {{DISPLAYTITLE:{{...}}}} is resolved from its first chunk. Any other
+			-- non-literal name can't match the names checked below.
+			local raw_name = template[1]
+			if type(raw_name) ~= "string" then
+				raw_name = class_else_type(raw_name) == "wikitext" and raw_name[1]
+				if not (type(raw_name) == "string" and find(raw_name, ":", nil, true)) then
+					return
+				end
+				template = parse("{{" .. raw_name .. "}}")[1]
+			end
 			-- Turn off redirect checking except in the Reconstruction namespace because the rc flag is only
 			-- used in the Reconstruction namespace and the other names are parser functions, which AFAIK can't
 			-- be redirected to.

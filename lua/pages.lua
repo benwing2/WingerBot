@@ -470,10 +470,18 @@ end
 do
 	local current_section
 	--[==[
-	A function which returns the number of the page section which contains the current {#invoke}.]==]
+	A function which returns the number of the page section which contains the current {#invoke}, or {0} if the section can't be determined.]==]
 	function export.get_current_section()
 		if current_section ~= nil then
 			return current_section
+		end
+		local frame = parent_frame or get_parent_frame()
+		while frame do
+			if find(frame:getTitle(), "^Module:") then
+				current_section = 0
+				return 0
+			end
+			frame = frame:getParent()
 		end
 		local extension_tag = (current_frame or get_current_frame()).extensionTag
 		-- We determine the section via the heading strip marker count, since they're numbered sequentially, but the only way to do this is to generate a fake heading via frame:preprocess(). The native parser assigns each heading a unique marker, but frame:preprocess() will return copies of older markers if the heading is identical to one further up the page, so the fake heading has to be unique to the page. The best way to do this is to feed it a heading containing a nowiki marker (which we will need later), since those are always unique.
