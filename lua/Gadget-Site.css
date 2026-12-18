@@ -177,6 +177,18 @@ table.prettytable caption {
 	--usex-line-gap: 0px;
 }
 
+/* Match the automatic layout's conditional closing parenthesis. */
+.usex-auto .usex-collapsed-paren {
+	display: none;
+}
+
+/* Toggle for secondary usage-example and quotation details. */
+.usex-details-toggle .NavToggle {
+	float: none;
+	margin-inline-start: 0.5em;
+	margin-top: 0;
+}
+
 @supports selector(:has(> *)) and (width: 1cqi) {
 	:is(dd, li):has(> .usex-auto) {
 		container-type: inline-size;
@@ -274,6 +286,13 @@ table.prettytable caption {
 		margin-inline-start: clamp(-0.5em, -1 * var(--usex-auto-split), 0px);
 		overflow: hidden;
 		white-space: pre;
+	}
+
+	.usex-auto .usex-collapsed-paren {
+		display: inline-block;
+		max-width: clamp(0px, -1 * var(--usex-auto-split), 10em);
+		overflow: hidden;
+		vertical-align: bottom;
 	}
 }
 
