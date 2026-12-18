@@ -49,7 +49,7 @@ local require = require
 local sub = string.sub
 local tonumber = tonumber
 local type = type
-local unpack = unpack or table.unpack -- Lua 5.2 compatibility
+local unpack = unpack or table.unpack -- luacheck: ignore 143 -- Lua 5.2 compatibility
 
 local current_title_text, current_namespace, sets -- Defined when needed.
 local namespaces = mw.site.namespaces
@@ -666,7 +666,7 @@ end
 Given a key-value table of raw parameters `params`, display an error message about all the parameters seen in the table.
 The parameter names are displayed in sorted order. `msg` should be e.g. {"required"} or {"not used by this template"}.
 This is used internally to display error messages about required or invalid parameters, and can be used for the same
-purpose by code that processes its own parameters (e.g. if the `return_unknown` flag is specified to `process`).
+purpose by code that processes its own parameters (e.g. if the `props.return_unknown` flag is specified to `process`).
 ]==]
 local function params_list_error(params, msg)
 	local list, n = {}, 0
@@ -1373,12 +1373,18 @@ The structure of the `params` table is as described above in the intro comment.
 '''WARNING:''' The `params` table is destructively modified to save memory. Nonetheless, different keys can share the
 same value objects in memory without causing problems.
 
-The `return_unknown` parameter, if set to {true}, prevents the function from triggering an error when it comes across an
-argument with a name that it doesn't recognise. Instead, the return value is a pair of values: the first is the
-processed arguments as usual, while the second contains all the unrecognised arguments that were left unprocessed. This
-allows you to do multi-stage processing, where the entire set of arguments that a template should accept is not known at
-once. For example, an inflection-table might do some generic processing on some arguments, but then defer processing of
-the remainder to the function that handles a specific inflectional type.
+The `props` parameter is an optional table of additional properties. Currently the following properties are supported:
+* `return_unknown`: If set to {true}, prevents the function from triggering an error when it comes across an
+  argument with a name that it doesn't recognise. Instead, the return value is a pair of values: the first is the
+  processed arguments as usual, while the second contains all the unrecognised arguments that were left unprocessed.
+  This allows you to do multi-stage processing, where the entire set of arguments that a template should accept is not
+  known at once. For example, an inflection-table might do some generic processing on some arguments, but then defer
+  processing of the remainder to the function that handles a specific inflectional type.
+* `allow_params`: An optional function to allow and return additional parameters. The function is passed the name of
+  each unrecognized parameter, and should return the appropriate parameter spec for processing the parameter. In most
+  cases, simply return `true`, indicating that the parameter should be processed as a normal string parameter. Return
+  {nil} if the parameter name is unrecognized.
+For compatibility, `props` can be a boolean or string, which is treated as the `return_unknown` property.
 ]==]
 function export.process(args, params, props)
 	if type(props) ~= "table" then
@@ -1846,8 +1852,8 @@ function export.process(args, params, props)
 	-- If any parameters remain, throw an error, unless we're on the current template or module's page.
 	if required and next(required) ~= nil and not is_own_page() then
 		params_list_error(required, "required")
-	-- Return the arguments table.
-	-- If there are any unknown parameters, throw an error, unless return_unknown is set, in which case return args_unknown as a second return value.
+	-- Return the arguments table. If there are any unknown parameters, throw an error, unless return_unknown is set,
+	-- in which case return args_unknown as a second return value.
 	elseif props.return_unknown then
 		return args_new, args_unknown or {}
 	elseif args_unknown and next(args_unknown) ~= nil then
