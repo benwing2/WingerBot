@@ -6,91 +6,95 @@ local yesno_module = "Module:yesno"
 local insert = table.insert
 local rfind = mw.ustring.find
 
-local function track(page)
-	require("Module:debug/track")("uxquote/templates/" .. page)
-	return true
-end
+--[==[
+Implementation of {{tl|ux}}, {{tl|quote}}, {{tl|collocation}}~{{tl|co}} and variants.
 
+Invocation arguments:
+* {{para|quote}}: Use {{para|quote|1}} to specify that this is a quotation.
+* {{para|inline}}: Use {{para|inline|1}} to specify that this should be displayed inline, and {{para|inline|auto}} to
+  indicate that inline or multiline display should automatically be chosen.
+* {{para|nocat}}: Use {{para|nocat|1}} to disable categorization.
+* {{para|class}}: Use {{para|class|collocation}} for collocations.
+]==]
 function export.uxquote_t(frame)
 	local boolean = {type = "boolean"}
-	local list = {list = true}
 	local language = {type = "language"}
 	local script = {type = "script"}
 
 	-- Invocation arguments (passed in the template #invoke call).
 	local iargs = require("Module:parameters").process(frame.args, {
-		["quote"] = true,
-		["inline"] = true,
-		["nocat"] = boolean,
-		["class"] = true,
+		quote = true,
+		inline = true,
+		nocat = boolean,
+		class = true,
 	})
 
 	local parent_args = frame:getParent().args
-	if parent_args.qualifier then
-		track("qualifier")
-	end
 
 	-- Template (parent) arguments.
 	local args = require("Module:parameters").process(parent_args, {
 		-- Uxquote text parameters
 		[1] = {required = true, type = "language"},
 		[2] = true,
-		["termlang"] = language,
-		["tr"] = true,
-		["transliteration"] = {alias_of = "tr", deprecated = true},
-		["ts"] = true,
-		["transcription"] = {alias_of = "ts", deprecated = true},
-		["sc"] = script,
-		["url"] = true,
-		["norm"] = true,
-		["normalization"] = {alias_of = "norm", deprecated = true},
-		["normsc"] = script,
-		["normurl"] = true,
-		["subst"] = true,
-		["q"] = list,
-		["qualifier"] = {alias_of = "q", list = false, deprecated = true},
-		["qq"] = list,
-		["oldref"] = true,
-		["ref"] = {alias_of = "oldref", deprecated = true}, -- FIXME, switch to normal ref= handling
+		termlang = language,
+		tr = true,
+		transliteration = {alias_of = "tr", deprecated = true},
+		ts = true,
+		transcription = {alias_of = "ts", deprecated = true},
+		sc = script,
+		url = true,
+		norm = true,
+		normalization = {alias_of = "norm", deprecated = true},
+		normsc = script,
+		normurl = true,
+		subst = true,
+		q = {replaced_by = false, instead = "use |qq= or |ll= for right qualifiers/labels, or |l= for left labels; |q= will be restored for left qualifiers in a month or so (from 2026-12-12)"},
+		qq = {type = "qualifier"},
+		l = {type = "labels"},
+		ll = {type = "labels"},
+		ref = {type = "references"},
+		addl = true,
 
 		-- Uxquote audio parameters
-		["audio"] = true,
+		audio = true,
 
 		-- Translation of uxquote text
 		[3] = true,
-		["t"] = {alias_of = 3},
-		["turl"] = true,
-		["translation"] = {alias_of = 3, deprecated = true},
-		["lit"] = true,
-		["liturl"] = true,
+		t = {alias_of = 3},
+		turl = true,
+		translation = {alias_of = 3, deprecated = true},
+		lit = true,
+		liturl = true,
 
 		-- Original text, if the uxquote is a translation
-		["orig"] = true,
-		["origlang"] = language,
-		["origtr"] = true,
-		["origts"] = true,
-		["origsc"] = script,
-		["origurl"] = true,
-		["orignorm"] = true,
-		["orignormsc"] = script,
-		["orignormurl"] = true,
-		["origsubst"] = true,
-		["origq"] = list,
-		["origqq"] = list,
-		["origoldref"] = true,
-		["origref"] = {alias_of = "origoldref", deprecated = true},
+		orig = true,
+		origlang = language,
+		origtr = true,
+		origts = true,
+		origsc = script,
+		origurl = true,
+		orignorm = true,
+		orignormsc = script,
+		orignormurl = true,
+		origsubst = true,
+		origq = {type = "qualifier"},
+		origqq = {type = "qualifier"},
+		origl = {type = "labels"},
+		origll = {type = "labels"},
+		origref = {type = "references"},
+		origaddl = true,
 
 		-- Citation-related parameters; for anything more complex, use {{quote-*}}
-		["source"] = true,
-		["footer"] = true,
+		source = true,
+		footer = true,
 
 		-- Formatting parameters
-		["inline"] = true,
-		["brackets"] = boolean,
+		inline = true,
+		brackets = boolean,
 
 		-- Categorization parameters
-		["nocat"] = boolean,
-		["sort"] = true,
+		nocat = not iargs.nocat and boolean or nil,
+		sort = true,
 	})
 
 	local lang = args[1]
@@ -100,21 +104,20 @@ function export.uxquote_t(frame)
 		error("Cannot specify normsc= without norm=")
 	end
 
-	if #args.qq > 0 then
-		track("qq")
-	end
-	if #args.q > 0 then
-		track("q")
-	end
-
 	local termlang = args.termlang
 	if termlang then
+		if not args.qq then
+			args.qq = {}
+		end
 		insert(args.qq, 1, "in " .. lang:getCanonicalName())
 	end
 
 	local origlang, origsc, orignormsc
 	if args.orig then
 		origlang = args.origlang
+		if not args.origqq then
+			args.origqq = {}
+		end
 		insert(args.origqq, 1, "in " .. origlang:getCanonicalName())
 		origsc = args.origsc
 		orignormsc = args.orignormsc
@@ -128,10 +131,10 @@ function export.uxquote_t(frame)
 				error(("Cannot specify %s= without orig="):format(noparam))
 			end
 		end
-		if #args.origq > 0 then
+		if args.origq and args.origq[1] then
 			error("Cannot specify origq= without orig=")
 		end
-		if #args.origqq > 0 then
+		if args.origqq and args.origqq[1] then
 			error("Cannot specify origqq= without orig=")
 		end
 	end
@@ -155,13 +158,16 @@ function export.uxquote_t(frame)
 		transcription = args.ts,
 		normalization = args.norm,
 		inline = inline,
-		oldref = args.oldref,
 		quote = iargs.quote,
 		lit = args.lit,
 		liturl = args.liturl,
 		subst = args.subst,
-		-- FIXME, change to left and right qualifiers
-		qq = #args.qq > 0 and args.qq or args.q,
+		-- q = args.q, -- when we restore q=
+		qq = args.qq,
+		l = args.l,
+		ll = args.ll,
+		refs = args.ref,
+		addl = args.addl,
 		audio = args.audio,
 		source = args.source,
 		footer = args.footer,
@@ -183,7 +189,10 @@ function export.uxquote_t(frame)
 		origsubst = args.origsubst,
 		origq = args.origq,
 		origqq = args.origqq,
-		origoldref = args.origoldref,
+		origl = args.origl,
+		origll = args.origll,
+		origrefs = args.origref,
+		origaddl = args.origaddl,
 	}
 
 	return require(uxquote_module).format_uxquote(data)
@@ -196,6 +205,10 @@ local ignore_prefixes = {"User:", "Talk:",
 	"Wiktionary:Requests for", "Wiktionary:Votes"
 }
 
+--[==[
+Return true if a page should be ignored when making bot changes. This includes user pages, talk pages in all namespaces,
+and Wiktionary discussion pages.
+]==]
 function export.page_should_be_ignored(page)
 	-- Ignore user pages, talk pages and certain Wiktionary pages
 	for _, ip in ipairs(ignore_prefixes) do
@@ -209,6 +222,11 @@ function export.page_should_be_ignored(page)
 	return false
 end
 
+--[==[
+Template implementation to return whether a page should be ignored when making bot changes. This includes user pages,
+talk pages in all namespaces, and Wiktionary discussion pages. Returns the string {"true"} if so, or an empty string
+otherwise.
+]==]
 function export.page_should_be_ignored_t(frame)
 	return export.page_should_be_ignored(frame.args[1]) and "true" or ""
 end
