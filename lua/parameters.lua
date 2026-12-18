@@ -998,7 +998,8 @@ local type_handlers = setmetatable({
 	end,
 
 	["script"] = function(val, name, param)
-		local method, func = param.method
+		local method = param.method
+		local func
 		if method == nil or method == "code" then
 			func, method = get_script_by_code, "code"
 		elseif method == "name" then
@@ -1029,7 +1030,8 @@ local type_handlers = setmetatable({
 			end
 		end
 		-- Decode entities. WARNING: mw.title.makeTitle must be called with `decoded` (as it doesn't decode) and mw.title.new must be called with `val` (as it does decode, so double-decoding needs to be avoided).
-		local decoded, prefix, title = decode_entities(val), param.prefix
+		local decoded, prefix = decode_entities(val), param.prefix
+		local title
 		-- If the input is a fragment, treat the title as the current title with the input fragment.
 		if sub(decoded, 1, 1) == "#" then
 			-- If prefix is "force", only get the current title if it's in the specified namespace. current_title includes the namespace prefix.
@@ -1378,7 +1380,12 @@ allows you to do multi-stage processing, where the entire set of arguments that 
 once. For example, an inflection-table might do some generic processing on some arguments, but then defer processing of
 the remainder to the function that handles a specific inflectional type.
 ]==]
-function export.process(args, params, return_unknown)
+function export.process(args, params, props)
+	if type(props) ~= "table" then
+		props = {
+			return_unknown = props
+		}
+	end
 	-- Process parameters for specific properties
 	local args_new = {}
 	local args_unknown, any_args_set, required, patterns, list_args, index_list, args_placeholders, placeholders_n
@@ -1578,6 +1585,9 @@ function export.process(args, params, return_unknown)
 		end
 
 		local param = params[name]
+		if not param and props.allow_params then
+			param = props.allow_params(name)
+		end
 
 		-- If the argument is not in the list of parameters, store it in a separate list.
 		if not param then
@@ -1838,7 +1848,7 @@ function export.process(args, params, return_unknown)
 		params_list_error(required, "required")
 	-- Return the arguments table.
 	-- If there are any unknown parameters, throw an error, unless return_unknown is set, in which case return args_unknown as a second return value.
-	elseif return_unknown then
+	elseif props.return_unknown then
 		return args_new, args_unknown or {}
 	elseif args_unknown and next(args_unknown) ~= nil then
 		params_list_error(args_unknown, "not used by this template")
