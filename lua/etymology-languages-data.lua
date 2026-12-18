@@ -337,6 +337,12 @@ m["apc-dam"] = {
 	aliases = {"Damascus Arabic", "Damascene Arabic"},
 }
 
+m["acm-khu"] = {
+	"Khuzestani Arabic",
+	1040944,
+	"acm",
+}
+
 -----------------------------------------------------
 --                Aramaic varieties                --
 -----------------------------------------------------
@@ -346,6 +352,7 @@ m["arc-bib"] = {
 	843235,
 	"arc",
 	family = "sem-are",
+	pseudo_families = "qfa-jew",
 }
 
 m["arc-cpa"] = {
@@ -472,16 +479,6 @@ m["ain-sak"] = {
 ----------------------------------------------------------------------------------------------------------------------
 
 -----------------------------------------------------
---              Algonquian varieties               --
------------------------------------------------------
-
-m["alv-kro"] = {
-	"Kromanti",
-	1093206,
-	"crp-mar",
-}
-
------------------------------------------------------
 --                 Inuit varieties                 --
 -----------------------------------------------------
 
@@ -602,7 +599,7 @@ m["ms-cla"] = {
 
 m["pse-bsm"] = {
 	"Besemah",
-	nil,
+	61355252,
 	"pse",
 }
 
@@ -869,18 +866,26 @@ m["zle-mbe"] = {
 	"Middle Belarusian",
 	13211,
 	"zle-ort",
+	ancestors = "zle-ort",
 }
 
 m["zle-muk"] = {
 	"Middle Ukrainian",
 	13211,
 	"zle-ort",
+	ancestors = "zle-ort",
 }
 
 m["uk-CA"] = {
 	"Canadian Ukrainian",
 	4161010,
 	"uk",
+}
+
+m["crp-cpr-kya"] = {
+	"Kyakhta Chinese Pidgin Russian",
+	1062960,
+	"crp-cpr",
 }
 
 -----------------------------------------------------
@@ -944,6 +949,23 @@ m["sh-tor"] = { -- Linguist code srp-tor
 	1078803,
 	"sh",
 	aliases = {"Torlak"},
+}
+
+-----------------------------------------------------
+--              Slovene varieties           --
+-----------------------------------------------------
+
+m["sl-pre"] = {
+	"Prekmurje Slovene",
+	129431,
+	"sl",
+	aliases = {"Prekmurian"},
+}
+
+m["sl-res"] = {
+	"Resian",
+	1193712,
+	"sl",
 }
 
 --------------------------------------------------------------------------------------
@@ -1067,13 +1089,13 @@ m["en-GB"] = {
 
 m["en-GB-SCT"] = {
 	"Scottish English",
-	44676,
+	1553250,
 	"en-GB",
 }
 
 m["en-GB-WLS"] = {
 	"Welsh English",
-	44676,
+	2363292,
 	"en-GB",
 }
 
@@ -1391,6 +1413,22 @@ m["wae"] = {
 --               Low German varieties              --
 -----------------------------------------------------
 
+m["nds-de"] = {
+	"German Low German",
+	25433,
+	"nds",
+	ietf_subtag = "nds-DE", -- should we make this the actual code?
+	wikimedia_codes = "nds",
+}
+
+m["nds-nl"] = {
+	"Dutch Low Saxon",
+	516137,
+	"nds",
+	ietf_subtag = "nds-NL", -- should we make this the actual code?
+	wikimedia_codes = "nds-nl",
+}
+
 m["act"] = {
 	"Achterhoeks",
 	153627,
@@ -1638,6 +1676,12 @@ m["grc-boi"] = {
 	"grc-aeo",
 }
 
+m["grc-cyp"] = {
+	"Cypriot Ancient Greek", -- to distinguish from Cypriot Greek below
+	nil,
+	"grc-arp",
+}
+
 m["grc-dor"] = {
 	"Doric Greek",
 	285494,
@@ -1650,7 +1694,7 @@ m["grc-ela"] = {
 	"grc",
 }
 
-m["grc-epc"] = {
+m["grc-epi"] = {
 	"Epic Greek",
 	990062,
 	"grc",
@@ -1702,11 +1746,11 @@ m["grc-ths"] = {
 }
 
 m["gkm"] = {
-	"Byzantine Greek",
+	"Medieval Greek",
 	36387,
 	"grc",
 	ancestors = "grc-koi",
-	aliases = {"Medieval Greek"},
+	aliases = {"Byzantine Greek"},
 }
 
 m["el-cyp"] = {
@@ -1742,6 +1786,29 @@ m["el-kal"] = {
 	"Kaliarda",
 	12878658,
 	"el",
+}
+
+--------------------------------------------------------------------------------------
+--                                  Hittite varieties                              --
+--------------------------------------------------------------------------------------
+
+m["htx"] = {
+	"Middle Hittite",
+	12642599,
+	"hit",
+}
+
+m["nei"] = {
+	"Neo-Hittite",
+	41499830,
+	"hit",
+	aliases = {"New Hittite"},
+}
+
+m["oht"] = {
+	"Old Hittite",
+	41499994,
+	"hit",
 }
 
 --------------------------------------------------------------------------------------
@@ -1822,6 +1889,13 @@ m["inc-avr"] = {
 	"inc-apa",
 }
 
+-- Khortha varieties
+m["inc-khr-par"] = {
+	"Parnadiya Khortha",
+	nil,
+	"inc-khr",
+}
+
 -- Assamese varieties
 m["as-bkm"] = {
 	"Barpetia Kamrupi Assamese",
@@ -1856,6 +1930,12 @@ m["bn-nvn"] = {
 }
 
 -- Dhivehi varieties
+
+m["dv-old"] = {
+	"Old Dhivehi",
+	117790875,
+	"dv",
+}
 
 m["dv-mul"] = {
 	"Mulaku Dhivehi",
@@ -2054,7 +2134,7 @@ m["pnb"] = {
 	"Western Punjabi",
 	58635,
 	"pa",
-	"pa-Arab",
+	"Aran",
 }
 
 -- Sanskrit varieties
@@ -2063,11 +2143,11 @@ m["vsn"] = {
 	"Vedic Sanskrit",
 	36858,
 	"sa",
-}	
+}
 
 m["cls"] = {
 	"Classical Sanskrit",
-	11059,
+	9333703,
 	"sa",
 }
 
@@ -2079,14 +2159,26 @@ m["sa-bhs"] = {
 
 m["sa-bra"] = {
 	"Brahmanic Sanskrit",
-	36858,
-	"sa",
+	139822891,
+	"vsn",
+}
+
+m["sa-epi"] = {
+	"Epic Sanskrit",
+	56702805,
+	"cls",
 }
 
 m["sa-neo"] = {
 	"New Sanskrit",
-	11059,
+	nil,
 	"sa",
+}
+
+m["sa-rig"] = {
+	"Rigvedic Sanskrit",
+	139822680,
+	"vsn",
 }
 
 -- Sinhalese varieties
@@ -2539,12 +2631,6 @@ m["fay-shr"] = {
 
 m["fay-sho"] = {
 	"Old Shirazi",
-	nil,
-	"fay",
-}
-
-m["fay-sam"] = {
-	"Samghani",
 	nil,
 	"fay",
 }
@@ -3002,13 +3088,13 @@ m["sgh-bro"] = {
 
 m["sgh-bar"] = {
 	"Bartangi",
-	nil,
+	33256,
 	"sgh-bro",
 }
 
 m["sgh-oro"] = {
 	"Oroshori",
-	nil,
+	3356620,
 	"sgh-bro",
 	aliases = {"Roshorvi"},
 }
@@ -3047,8 +3133,9 @@ m["sgh-xug"] = {
 
 m["sgh-baj"] = {
 	"Bajui",
-	nil,
+	135296905,
 	"sgh-xgb",
+	aliases = {"Bajuvi"},
 }
 
 -------------------------------------------------------------------------
@@ -3072,9 +3159,10 @@ m["xvi"] = {
 m["bsh-mum"] = {
 	"Mumviri",
 	nil,
+	"bsh",
 	aliases = {"Mumvíri"},
-	"bsh"
 }
+
 --------------------------------------------------------------------------------------
 --                                   Italic varieties                               --
 --------------------------------------------------------------------------------------
@@ -3085,27 +3173,35 @@ m["bsh-mum"] = {
 
 -- Latin varieties by period
 
+m["itc-ala"] = {
+	"Archaic Latin",
+	nil,
+	"la",
+	"Latn, Ital",
+	translit = {
+		Ital = "Ital-translit",
+	},
+}
+
 m["itc-ola"] = {
 	"Old Latin",
 	12289,
 	"la",
-	"Latn, Ital",
-	translit = {
-		Ital = "Ital-translit"
-	},
+	"Latn",
+	ancestors = "itc-ala",
 }
 
 m["itc-lan"] = {
 	"Lanuvian",
 	16890829,
-	"itc-ola",
+	"la",
 	aliases = {"Lanuvine"},
 }
 
 m["itc-pra"] = {
 	"Praenestine",
 	16889772,
-	"itc-ola",
+	"la",
 	aliases = {"Praenestinian"},
 }
 
@@ -3326,8 +3422,53 @@ m["nrf-jer"] = {
 }
 
 -----------------------------------------------------
---                Italian varieties                --
+--             Gallo-Italic varieties              --
 -----------------------------------------------------
+
+m["egl-old"] = {
+	"Old Emilian",
+	nil,
+	"egl",
+}
+
+m["lij-old"] = {
+	"Old Ligurian",
+	nil,
+	"lij",
+	aliases = {"Old Genoese"},
+}
+
+m["lmo-old"] = {
+	"Old Lombard",
+	97165320,
+	"lmo",
+}
+
+m["pms-old"] = {
+	"Old Piedmontese",
+	nil,
+	"pms",
+	aliases = {"Old Piemontese"},
+}
+
+m["vec-old"] = {
+	"Old Venetan",
+	nil,
+	"vec",
+	aliases = {"Old Venetian"},
+}
+
+m["rgn-old"] = {
+	"Old Romagnol",
+	nil,
+	"rgn",
+}
+
+-----------------------------------------------------
+--             Italo-Romance varieties             --
+-----------------------------------------------------
+
+-- Italian varieties
 
 m["roa-oit"] = {
 	"Old Italian",
@@ -3339,6 +3480,20 @@ m["it-CH"] = {
 	"Switzerland Italian",
 	672147,
 	"it",
+}
+
+-- Other Italo-Romance varieties
+
+m["nap-old"] = {
+	"Old Neapolitan",
+	nil,
+	"nap",
+}
+
+m["scn-old"] = {
+	"Old Sicilian",
+	nil,
+	"scn",
 }
 
 -----------------------------------------------------
@@ -3516,8 +3671,16 @@ m["kea-alu"] = {
 }
 
 -----------------------------------------------------
---            Rhaeto-Romansh varieties             --
+--            Rhaeto-Romance varieties             --
 -----------------------------------------------------
+
+-- Friulian varieties
+
+m["fur-old"] = {
+	"Old Friulian",
+	nil,
+	"fur",
+}
 
 -- Ladin varieties
 
@@ -3577,17 +3740,23 @@ m["lld-non"] = {
 	aliases = {"Nones", "Noneso"},
 }
 
--- Romansch varieties
+-- Romansh varieties
+
+m["rm-old"] = {
+	"Old Romansh",
+	nil,
+	"rm",
+}
 
 m["rm-put"] = {
-	"Puter Romansch",
+	"Puter Romansh",
 	688309,
 	"rm",
 	aliases = {"Puter", "Putèr", "Upper Engadine", "rm-puter"},
 }
 
 m["rm-srm"] = {
-	"Surmiran Romansch",
+	"Surmiran Romansh",
 	690216,
 	"rm",
 	aliases = {"Surmiran", "rm-surmiran",
@@ -3596,14 +3765,14 @@ m["rm-srm"] = {
 }
 
 m["rm-srs"] = {
-	"Sursilvan Romansch",
+	"Sursilvan Romansh",
 	688348,
 	"rm",
 	aliases = {"Sursilvan", "rm-sursilv"},
 }
 
 m["rm-sut"] = {
-	"Sutsilvan Romansch",
+	"Sutsilvan Romansh",
 	688272,
 	"rm",
 	aliases = {"Sutsilvan", "rm-sutsilv"},
@@ -3611,7 +3780,7 @@ m["rm-sut"] = {
 }
 
 m["rm-val"] = {
-	"Vallader Romansch",
+	"Vallader Romansh",
 	690226,
 	"rm",
 	aliases = {"Vallader", "Putèr", "Lower Engadine", "rm-vallader"},
@@ -3627,6 +3796,12 @@ m["rm-gri"] = {
 -----------------------------------------------------
 --               Sardinian varieties               --
 -----------------------------------------------------
+
+m["sc-old"] = {
+	"Old Sardinian",
+	nil,
+	"sc",
+}
 
 m["sc-src"] = {
 	"Logudorese",
@@ -3787,6 +3962,19 @@ m["ja-cla"] = {
 ----------------------------------------------------------------------------------------------------------------------
 
 -- Korean varieties
+
+m["ko-KR"] = {
+	"South Korean standard",
+	18795,
+	"ko",
+	aliases = {"South Korean","Pyojuneo","P'yojunŏ"},	
+}
+m["ko-KP"] = {
+	"North Korean standard",
+	18784,
+	"ko",
+	aliases = {"North Korean","Munhwa'eo","Munhwa'ŏ"},	
+}
 
 m["oko-lat"] = {
 	"Late Old Korean",
@@ -3962,6 +4150,14 @@ m["wss"] = {
 	"ak",
 }
 
+-- creole
+
+m["alv-kro"] = {
+	"Kromanti",
+	1093206,
+	"crp-mar",
+}
+
 -----------------------------------------------------
 --                 Bantu varieties                 --
 -----------------------------------------------------
@@ -4074,6 +4270,36 @@ m["ont"] = {
 	3352827,
 	"gaj",
 	aliases = {"Ontena"},
+}
+
+----------------------------------------------------------------------------------------------------------------------
+--                                                Salishan varieties                                               --
+----------------------------------------------------------------------------------------------------------------------
+
+m["lut-nor"] = {
+	"Northern Lushootseed",
+	nil,
+	"lut",
+	aliases = {"Northern Puget Sound Salish"},
+}
+
+m["slh"] = {
+	"Southern Lushootseed",
+	7997684,
+	"lut",
+	aliases = {"Southern Puget Sound Salish", "Twulshootseed", "Whulshootseed"},
+}
+
+m["ska"] = {
+	"Skagit",
+	12642471,
+	"lut-nor",
+}
+
+m["sno"] = {
+	"Snohomish",
+	25559662,
+	"lut-nor",
 }
 
 ----------------------------------------------------------------------------------------------------------------------
@@ -4367,6 +4593,13 @@ m["yue-gua"] = {
 m["yue-HK"] = {
 	"Hong Kong Cantonese",
 	5894342,
+	"yue",
+}
+
+-- FIXME: Temporary.
+m["yue-MO"] = {
+	"Macau Cantonese",
+	113659847,
 	"yue",
 }
 
@@ -4756,7 +4989,7 @@ m["tsk"] = {
 m["th-old"] = {
 	"Old Thai",
 	nil,
-	"tai-swe-pro",
+	"th",
 	wikipedia_article = "Thai language#Old Thai",
 }
 
@@ -5080,6 +5313,13 @@ m["qsb-bal"] = {
 	"und",
 	family = "qfa-sub",
 	aliases = {"Palaeo-Balkan", "Paleobalkan", "Palaeobalkan"},
+}
+
+m["xaq"] = {
+	"Aquitanian",
+	500522,
+	"euq-pro",
+	family = "euq",
 }
 
 return require("Module:languages").finalizeData(m, "language", true)
