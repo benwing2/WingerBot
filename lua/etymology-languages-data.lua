@@ -1,14 +1,59 @@
+--[==[ intro:
+This file contains the definitions of all ''etymology-only languages'' (i.e. language varieties). They are distinguished
+from ''full languages'', whose defining characteristic is that they may appear as the header of an L2 section for a
+term. (For example, the etymology-only language Medieval Latin cannot appear as the L2 header for any term. Any term
+restricted to Medieval Latin would appear under the Latin header.) The distinction between etymology-only and full
+languages is somewhat akin to the distinction between "dialects" and "languages", but the latter distinction is more
+politically charged. Whether a given lect is treated as a full or etymology-only language is governed by various
+considerations, and their conventional handling as "languages" or "dialects" is only one consideration.
+
+All etymology-only languages have a parent language, which is either another etymology-only language or a full language,
+and all etymology-only language have a full language in their parent chain. (For example, Early Medieval Latin, code
+`la-eme`, has as its parent Medieval Latin, code `la-med`, which is another etymology-only language that in turn has the
+full language `la` as its parent.) The difference between full and etymology-only languages and their characteristics
+are specified in more detail in [[Module:languages#Types_of_languages]].
+
+Note that the term "etymology-only language" is somewhat of a misnomer as these languages have uses beyond just
+etymology sections. There is general agreement that they should be renamed to ''language varieties'' or ''language
+variants'', but this rename has not happened yet.
+
+;Naming conventions
+If there exists a registered two-letter or three-letter ISO 639 code for the lect in question, it should be used. For
+example, Biblical Hebrew uses `hbo`, and Twi Akan uses `tw`. Otherwise, a hyphenated code must be used, e.g. `he-med`
+for Medieval Hebrew or `he-IL` for Israeli Hebrew. Do not invent a three-letter code for the lect, because that code may
+be assigned a different meaning in the future by ISO. The first component of the hyphenated code should generally be the
+full language that the etymology-only language in question is grouped under; however, if that language in turn uses a
+hyphenated code, use the code of the most specific family of that language that has a three-letter code. For example,
+Takka Apabhramsa is a child of Apabhramsa, which has the code `inc-apa`; as a result it is assigned the code `inc-ata`,
+based on the Indo-Aryan (`inc`) family that Apabhramsa is part of. Do not create a three-part hyphenated code; those
+are generally reserved for proto-languages of families whose code is two-part.
+
+The second part of a two-part hyphenated code should use the following rules (although many existing codes do not
+follow these rules):
+# If the lect corresponds to a country that has an assigned all-caps two-letter country code, use that, e.g. `he-IL`
+  for Israeli Hebrew or `en-US` for American English.
+# Otherwise, use the first three letters of the variety/dialect/lect name if possible.
+# If that causes ambiguity:
+## If the lect name has three components, use the first letter of each.
+## If the lect name has two components and one of them begins with a digraph, use the digraph along with the first
+   letter of the other, e.g. Yangzhou could be abbreviated `yzh`.
+## Otherwise, if the lect name has two components, use the first two letters of the first component followed by the
+   first letter of the second, e.g. Early Modern could be abbreviated `eam` and Northeast(ern) could be abbreviated
+   `noe`.
+## Otherwise, if possible use the first two letters of the lect name followed by a significant letter of the lect name
+   that does not result in ambiguity.
+## Otherwise, if possible use the first letter of the lect name followed by two other significant letters of the lect
+   name, so that ambiguity does not result.
+# If the lect name is only two letters long, duplicate the second letter if possible. For example, Ci (under
+  Literary Chinese) uses `lzh-cii`.
+]==]
+
 local m_langdata = require("Module:languages/data")
 
--- Loaded on demand, as it may not be needed (depending on the data).
-local function u(...)
-	u = require("Module:string utilities").char
-	return u(...)
-end
-
 local c = m_langdata.chars
-local p = m_langdata.puaChars
-local s = m_langdata.shared
+-- Uncomment these if/when needed.
+-- local p = m_langdata.puaChars
+-- local s = m_langdata.shared
 
 local m = {}
 
