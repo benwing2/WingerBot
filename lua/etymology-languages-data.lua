@@ -4483,6 +4483,13 @@ m["zhx-tai-wvc"] = {
 	"zhx-tai",
 }
 
+-- FIXME: Temporary.
+m["wuu-wvc"] = {
+	"Written vernacular Wu",
+	nil,
+	"wuu",
+}
+
 ------------- Mandarin varieties -------------
 
 -- FIXME: Temporary. NOTE: The Linguist List assigns the "w:Beijing dialect" (Wikidata 1147606) the code "cmn-bej" and
@@ -4621,7 +4628,7 @@ m["cmn-xin"] = {
 -- FIXME: Temporary.
 m["cmn-yan"] = {
 	"Yangzhou Mandarin",
-	nil,
+	11076194,
 	"cmn-jhu",
 }
 
@@ -4630,7 +4637,7 @@ m["cmn-yan"] = {
 -- FIXME: Temporary.
 m["yue-gua"] = {
 	"Guangzhou Cantonese",
-	nil,
+	nil, -- there is a category entry Q126974238 which points directly to the Wiktionary category
 	"yue",
 }
 
@@ -4653,6 +4660,59 @@ m["yue-lit"] = {
 	"Literary Cantonese",
 	2472605,
 	"yue",
+}
+
+-- FIXME: Temporary.
+m["yue-MY"] = {
+	"Malaysian Cantonese",
+	56272241,
+	"yue",
+}
+
+-- FIXME: Temporary.
+m["yue-don"] = {
+	"Dongguan Cantonese",
+	nil, -- Q135288535 points to the Wiktionary category
+	"yue",
+}
+
+-- FIXME: Temporary.
+m["yue-yan"] = {
+	"Yangjiang Yue",
+	65406156,
+	"yue",
+}
+
+-- FIXME: Temporary.
+m["yue-yul"] = {
+	"Yulin Yue",
+	15942798,
+	"yue",
+}
+
+-- FIXME: Temporary.
+m["yue-lia"] = {
+	"Lianzhou Yue",
+	nil,
+	"yue",
+}
+
+------------- Southern Pinghua varieties -------------
+
+-- FIXME: Temporary.
+m["csp-nan"] = {
+	"Nanning Pinghua",
+	nil, -- Q110175874 points to the Wiktionary category
+	"csp",
+}
+
+------------- Jin varieties -------------
+
+-- FIXME: Temporary.
+m["cjy-nsh"] = {
+	"Northern Shaanxi Jin",
+	nil, -- Q11072231 is for "Zhiyan dialects" of Jin; Q10882115 is for "Wutai dialects" of Jin
+	"cjy",
 }
 
 ------------- Wu varieties -------------
@@ -4701,6 +4761,70 @@ m["wuu-suz"] = {
 m["wuu-wen"] = {
 	"Wenzhounese",
 	710218,
+	"wuu",
+}
+
+-- FIXME: Temporary.
+m["wuu-sub"] = {
+	"Suburban Shanghainese",
+	nil,
+	"wuu-sha",
+}
+
+-- FIXME: Temporary.
+m["wuu-cha"] = {
+	"Changzhounese",
+	1021819,
+	"wuu-nor",
+}
+
+-- FIXME: Temporary.
+m["wuu-jia"] = {
+	"Jiaxing Wu",
+	30130993,
+	"wuu-nor",
+}
+
+-- FIXME: Temporary.
+m["wuu-ton"] = {
+	"Tongxiang Wu",
+	nil, -- Q137169190 is the Wiktionary category
+	"wuu-nor",
+}
+
+-- FIXME: Temporary.
+m["wuu-hai"] = {
+	"Haining Wu",
+	nil, -- Q125949448 is the Wiktionary categroy
+	"wuu-nor",
+}
+
+-- FIXME: Temporary.
+m["wuu-hay"] = {
+	"Haiyan Wu",
+	nil,
+	"wuu-nor",
+}
+
+-- FIXME: Temporary.
+m["wuu-shx"] = {
+	"Shaoxing Wu",
+	7489194,
+	"wuu-nor",
+}
+
+-- FIXME: Temporary.
+m["wuu-tai"] = {
+	"Taizhou Wu",
+	3972406,
+	"wuu",
+	aliases = {"Taizhounese"},
+}
+
+-- FIXME: Temporary.
+m["wuu-jin"] = {
+	"Jinhuanese",
+	nil,
 	"wuu",
 }
 
@@ -4810,6 +4934,13 @@ m["hak-zha"] = {
 	6703311,
 	"hak",
 	aliases = {"Zhangzhou Hakka"},
+}
+
+-- FIXME: Temporary.
+m["hak-MY"] = {
+	"Malaysian Hakka",
+	nil,
+	"hak",
 }
 
 -- Southern Min varieties --
