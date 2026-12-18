@@ -454,11 +454,12 @@ Normalization supports sc (including "auto"), url, urlparam and annotation; tr a
 Translation and literal translation support url and urlparam. Multiple primary texts are supported;
 other lists currently accept at most one object. Missing tr requests automatic transliteration; "-" suppresses it.
 orig is an optional group with lang, text, tr, ts and norm. Other example-wide fields are inline, quote,
-audio, source, footer, nocat, noreq, sortkey, brackets, class and pagename.
+audio, source, footer, nocat, noreq, sortkey, brackets, class, pagename and collapsed.
+collapsed hides secondary text variants and linguistic annotations using the visibility-switching gadget.
 ]==]
 function export.format_uxquote(data)
 	local allowed = {lang=true, termlang=true, text=true, tr=true, ts=true, norm=true, t=true, lit=true,
-		orig=true, inline=true, quote=true, audio=true, source=true, footer=true, nocat=true,
+		orig=true, inline=true, collapsed=true, quote=true, audio=true, source=true, footer=true, nocat=true,
 		noreq=true, sortkey=true, brackets=true, class=true, pagename=true}
 	for k in pairs(data) do if not allowed[k] then error("Unknown uxquote field: " .. tostring(k)) end end
 	local lang = data.lang
@@ -544,20 +545,20 @@ function export.format_uxquote(data)
 	local function annotation_lines(obj)
 		local lines = {}
 		for _, norm in ipairs(obj.norm) do
-			table.insert(lines, {text = annotated_text(norm), sep = "space"})
+			table.insert(lines, {text = annotated_text(norm), sep = "space", collapsible = true})
 		end
 		for _, tr in ipairs(obj.tr) do
-			table.insert(lines, {text = annotated_text(tr), sep = "dash"})
+			table.insert(lines, {text = annotated_text(tr), sep = "dash", collapsible = true})
 		end
 		for _, ts in ipairs(obj.ts) do
-			table.insert(lines, {text = annotated_text(ts), sep = obj.tr[1] and "space" or "dash"})
+			table.insert(lines, {text = annotated_text(ts), sep = obj.tr[1] and "space" or "dash", collapsible = true})
 		end
 		return lines
 	end
 
 	local lines = {}
 	for i = 2, #uxquote_obj.formatted do
-		table.insert(lines, {text = annotated_text(uxquote_obj.formatted[i]), sep = "slash", primary_variant = true})
+		table.insert(lines, {text = annotated_text(uxquote_obj.formatted[i]), sep = "slash", primary_variant = true, collapsible = true})
 	end
 	for _, line in ipairs(annotation_lines(uxquote_obj)) do
 		table.insert(lines, line)
@@ -568,13 +569,24 @@ function export.format_uxquote(data)
 				text = (i == 1 and "[" .. original_text or "") .. annotated_text(item) ..
 					(i == #orig_obj.formatted and "]" or ""),
 				sep = i == 1 and "open" or "slash",
+				collapsible = i > 1,
 			})
 		end
+		local orig_last = lines[#lines]
+		local orig_first = lines[#lines - #orig_obj.formatted + 1]
 		local orig_lines = annotation_lines(orig_obj)
 		if orig_lines[1] then
-			table.insert(lines, {sublines = orig_lines})
+			table.insert(lines, {sublines = orig_lines, collapsible = true})
 		end
 		lines[#lines].close = "paren"
+		if data.collapsed then
+			if orig_first ~= orig_last then
+				orig_first.text = orig_first.text .. span("vsShow", "]")
+			end
+			if orig_first ~= lines[#lines] and layout ~= "multiline" then
+				orig_first.text = orig_first.text .. span("vsShow", span("usex-collapsed-paren", ")"))
+			end
+		end
 	end
 	if translation then
 		if layout ~= "inline" then
@@ -600,18 +612,29 @@ function export.format_uxquote(data)
 		end
 	end
 
+	local collapsing = false
+	if data.collapsed then
+		for _, line in ipairs(lines) do
+			if line.collapsible then
+				collapsing = true
+				break
+			end
+		end
+	end
+
 	local block = layout ~= "inline"
 	local format_lines
 
 	local function format_line(line, bracket)
-		local content = line.text and span(layout_classes.text, line.text .. bracket) or
+		local hidden_class = collapsing and line.collapsible and " vsHide" or ""
+		local content = line.text and span(layout_classes.text, line.text .. (line.collapsed_bracket or "") .. bracket) or
 			format_lines(line.sublines, bracket)
 		if block then
-			return ('<dd class="%s"%s%s>%s</dd>'):format(layout_classes.line .. (line.primary_variant and " usex-primary-variant" or ""),
+			return ('<dd class="%s"%s%s>%s</dd>'):format(layout_classes.line .. (line.primary_variant and " usex-primary-variant" or "") .. hidden_class,
 				line.sep and (' data-sep="%s"'):format(line.sep) or "",
 				line.close and (' data-close="%s"'):format(line.close) or "", content)
 		end
-		return span(layout_classes.line, (line.sep and span(layout_classes.sep, separators[line.sep]) or "") ..
+		return span(layout_classes.line .. hidden_class, (line.sep and span(layout_classes.sep, separators[line.sep]) or "") ..
 			content .. (line.close and span(layout_classes.sep, separators[line.close]) or ""))
 	end
 
@@ -625,6 +648,29 @@ function export.format_uxquote(data)
 
 	local text = annotated_text(uxquote_obj.formatted[1]) .. format_audio(audio)
 	local bracket = data.brackets and span((quote and "quote" or "cite") .. "-mention-brac", "]") or ""
+	if collapsing then
+		-- The ordinary closing bracket stays on the final line when expanded.
+		-- Supply a second, collapsed-only bracket on the last visible line if needed.
+		if bracket ~= "" and lines[#lines].collapsible then
+			local fallback = span("vsShow", bracket)
+			local last_visible
+			for i = #lines, 1, -1 do
+				if not lines[i].collapsible then
+					last_visible = lines[i]
+					break
+				end
+			end
+			if last_visible then
+				while last_visible.sublines do
+					last_visible = last_visible.sublines[#last_visible.sublines]
+				end
+				last_visible.collapsed_bracket = fallback
+			else
+				text = text .. fallback
+			end
+		end
+		text = text .. span("vsToggleElement usex-details-toggle", "")
+	end
 	local result = lines[1] and span(layout_classes.text, text) .. format_lines(lines, bracket) or
 		span(layout_classes.text, text .. bracket)
 
@@ -632,7 +678,12 @@ function export.format_uxquote(data)
 	if data.class then
 		class = class .. " " .. data.class
 	end
-	result = (block and div or span)(class, result)
+	if collapsing then
+		result = ('<%s class="%s vsSwitcher" data-toggle-category="example-details">%s</%s>'):format(
+			block and "div" or "span", class, result, block and "div" or "span")
+	else
+		result = (block and div or span)(class, result)
+	end
 	return result .. require(utilities_module).format_categories(categories, lang, sortkey)
 end
 
