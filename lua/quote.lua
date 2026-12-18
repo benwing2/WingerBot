@@ -315,6 +315,36 @@ local function get_first_lang(langs)
 	return langs[1] or get_lang("und")
 end
 
+-- Parse a piece of text (e.g. an author or title) that may have an optional language or Wikipedia prefix. Return an
+-- object containing the parsed properties. This is suitable for use as the `generate_obj` function of
+-- parse_inline_modifiers().
+local function parse_text_with_optional_lang_prefix(text, parse_err, paramname)
+	local obj = {}
+	if text:find(":[^ ]") or text:find("%[%[") then
+		local is_wikipedia_wikisource
+		obj.text, obj.lang, obj.link, obj.display, is_wikipedia_wikisource =
+			parse_term_with_lang {
+				term = text,
+				parse_err = parse_err,
+				paramname = paramname
+			}
+		-- HACK: If object is a Wikipedia or Wikisource link, we need to convert it to a two-part link
+		-- to avoid the w: or s: prefix showing. We should probably avoid this by calling
+		-- language_link() (in [[Module:links]]) in format_annotated_text() instead of the hacky stuff
+		-- that we currently do; but we need to test that carefully to make sure it doesn't do things like
+		-- munge % signs.
+		if is_wikipedia_wikisource and not obj.text:find("%[%[") and not obj.text:find("%]%]") then
+			-- Don't directly set .alt, because then if the user specifies <alt:...>, it will cause an error in
+			-- parse_inline_modifiers().
+			obj.wiki_only_display = obj.display
+		end
+	else
+		obj.text = text
+		obj.link = text
+	end
+	return obj
+end
+
 --[=[
 Normally we parse off inline modifiers and language code prefixes in various places, e.g. he:מרים<tr:Miryem>. But we
 exclude HTML entries with <span ...>, <i ...>, <br/> or similar in it, caused by wrapping an argument in {{l|...}},
@@ -343,10 +373,12 @@ local param_mods = {
 	f = {
 		convert = function(arg, parse_err)
 			local prefix, val = arg:match("^(.-):([^ ].*)$")
-			if not prefix then
+			if not prefix or prefix:find("^l?[ws]$") then
+				-- don't interpret w: (Wikipedia), s: (Wikisource) or lw:/ls: variants as tags
 				prefix = ""
 				val = arg
 			end
+			val = parse_text_with_optional_lang_prefix(val, parse_err, "<f:...>")
 			local tags, sc_code, sc = prefix:match("^(.*)/(.-)$")
 			if sc_code then
 				sc = get_script(sc_code) or
@@ -376,33 +408,6 @@ local param_mods = {
 	ll = {type = "labels"},
 	ref = {type = "references", item_dest = "refs"},
 }
-
-local function generate_obj_annotated_text(text, parse_err, paramname)
-	local obj = {}
-	if text:find(":[^ ]") or text:find("%[%[") then
-		local display, is_wikipedia_wikisource
-		obj.text, obj.lang, obj.link, display, is_wikipedia_wikisource =
-			parse_term_with_lang {
-				term = text,
-				parse_err = parse_err,
-				paramname = paramname
-			}
-		-- HACK: If object is a Wikipedia or Wikisource link, we need to convert it to a two-part link
-		-- to avoid the w: or s: prefix showing. We should probably avoid this by calling
-		-- language_link() (in [[Module:links]]) in format_annotated_text() instead of the hacky stuff
-		-- that we currently do; but we need to test that carefully to make sure it doesn't do things like
-		-- munge % signs.
-		if is_wikipedia_wikisource and not obj.text:find("%[%[") and not obj.text:find("%]%]") then
-			-- Don't directly set .alt, because then if the user specifies <alt:...>, it will cause an error in
-			-- parse_inline_modifiers().
-			obj.display = display
-		end
-	else
-		obj.text = text
-		obj.link = text
-	end
-	return obj
-end
 
 --[=[
 Parse a textual property that may be in a foreign language or script and may be annotated with a language prefix and/or
@@ -461,10 +466,10 @@ local function parse_annotated_text(val, fullname, explicit_gloss)
 		obj = parse_inline_modifiers(val, {
 			paramname = fullname,
 			param_mods = param_mods,
-			generate_obj = generate_obj_annotated_text,
+			generate_obj = parse_text_with_optional_lang_prefix,
 		})
 	else
-		obj = generate_obj_annotated_text(val, nil, fullname)
+		obj = parse_text_with_optional_lang_prefix(val, nil, fullname)
 	end
 
 	if explicit_gloss then
@@ -513,15 +518,12 @@ local function undo_html_entity_replacement(txt)
 	return (txt:gsub("\239\191[\177-\181]", html_entity_replacement_to_char))
 end
 
--- NOTE: We try hard to optimize this function for the common cases and avoid loading [[Module:parse utilities]]
--- in such cases. The cases we can handle without loading [[Module:parse utilities]] are single values (no
--- semicolons present) without inline modifiers or language prefixes, and multi-entity values (semicolons present)
--- without (a) brackets of any kind (including parens, braces and angle brackets; angle brackets typically indicate
--- inline modifiers and other brackets may protect a semicolon from being interpreted as a delimiter);
--- (b) ampersands (which may indicate HTML entities, which protect a semicolon from being interpreted as a
--- delimiter); and (c) colons not followed by a space (which may indicate a language prefix).
-local function generate_obj_multivalued_annotated_text(text, parse_err, paramname, no_undo_html_entity_replacement)
-	local obj = generate_obj_annotated_text(text, parse_err, paramname)
+-- Used by parse_multivalued_annotated_text(). Currently exactly the same as parse_text_with_optional_lang_prefix() but
+-- optionally undoes HTML entity replacement (conversion of certain HTML entities to special single-char values).
+local function parse_text_with_optional_lang_prefix_maybe_undoing_entity_repl(
+	text, parse_err, paramname, no_undo_html_entity_replacement
+)
+	local obj = parse_text_with_optional_lang_prefix(text, parse_err, paramname)
 	if not no_undo_html_entity_replacement then
 		obj.text = undo_html_entity_replacement(obj.text)
 		obj.link = undo_html_entity_replacement(obj.link)
@@ -563,6 +565,14 @@ inline modifier, and `explicit_gloss_fullname` is the name of the parameter from
 `explicit_gloss` is specified and multiple values were seen, an error results.)
 
 Return value is a list of objects of the same sort as returned by parse_annotated_text().
+
+NOTE: We try hard to optimize this function for the common cases and avoid loading [[Module:parse utilities]]
+in such cases. The cases we can handle without loading [[Module:parse utilities]] are single values (no
+commas or semicolons present) without inline modifiers or language prefixes, and multi-entity values (semicolons or
+commas present) without (a) brackets of any kind (including parens, braces and angle brackets; angle brackets typically
+indicate inline modifiers and other brackets may protect a semicolon from being interpreted as a delimiter);
+(b) ampersands (which may indicate HTML entities, which protect a semicolon from being interpreted as a
+delimiter); and (c) colons not followed by a space (which may indicate a language prefix).
 ]=]
 local function parse_multivalued_annotated_text(val, fullname, explicit_gloss, explicit_gloss_fullname)
 	if not val then
@@ -587,7 +597,7 @@ local function parse_multivalued_annotated_text(val, fullname, explicit_gloss, e
 		if val_should_not_be_parsed_for_annotations(val) then
 			return {{text = val, link = val, noscript = true}}
 		else
-			return {generate_obj_multivalued_annotated_text(val, nil, fullname, "no undo html entity replacement")}
+			return {parse_text_with_optional_lang_prefix_maybe_undoing_entity_repl(val, nil, fullname, "no undo html entity replacement")}
 		end
 	end
 
@@ -605,7 +615,7 @@ local function parse_multivalued_annotated_text(val, fullname, explicit_gloss, e
 					noscript = true
 				})
 			else
-				insert(entity_objs, generate_obj_multivalued_annotated_text(entity, nil, fullname, "no undo html entity replacement"))
+				insert(entity_objs, parse_text_with_optional_lang_prefix_maybe_undoing_entity_repl(entity, nil, fullname, "no undo html entity replacement"))
 			end
 		end
 		return entity_objs
@@ -674,11 +684,11 @@ local function parse_multivalued_annotated_text(val, fullname, explicit_gloss, e
 					props = {
 						paramname = fullname,
 						param_mods = param_mods,
-						generate_obj = generate_obj_multivalued_annotated_text,
+						generate_obj = parse_text_with_optional_lang_prefix_maybe_undoing_entity_repl,
 					},
 				})
 			else
-				obj = generate_obj_multivalued_annotated_text(entity_group[1], nil, fullname)
+				obj = parse_text_with_optional_lang_prefix_maybe_undoing_entity_repl(entity_group[1], nil, fullname)
 			end
 			insert(entity_objs, obj)
 		end
@@ -714,78 +724,84 @@ local function format_annotated_text(textobj, tag_text_func, tag_gloss_func)
 	if not textobj then
 		return nil
 	end
-	local text, link = textobj.text, textobj.link
-	local subst, tr, ts, f, gloss = textobj.subst, textobj.tr, textobj.ts, textobj.f, textobj.gloss
-	local lang = textobj.lang
-	-- Retrieve the display text, either specified by the user (.alt) or by parse_annotated_text() (.display) when a
-	-- Wikipedia link is given.
-	local alt = textobj.alt or textobj.display
+	local function format_textobj(textobj, sc, no_tr)
+		local text, link = textobj.text, textobj.link
+		local subst, tr, ts = textobj.subst, textobj.tr, textobj.ts
+		local lang = textobj.lang
+		-- Retrieve the display text, either specified by the user (.alt) or by parse_annotated_text()
+		-- (.wiki_only_display) when a Wikipedia link is given.
+		local alt = textobj.alt or textobj.wiki_only_display
 
-	if alt then
-		if link:find("%[%[") or link:find("%]%]") then
-			local errmsg = ("Can't currently handle embedded links in '%s', with <alt:...> text '%s'"):format(link, alt)
-			error(escape_wikicode(errmsg))
-		end
-		text = ("[[%s|%s]]"):format(link, alt)
-	end
-
-	-- See above for `noscript`, meaning HTML was found in the text value, probably generated using {{lang|...}}.
-	-- {{lang}} already script-tags the text and processes embedded language links, so we don't want to do it again (in
-	-- fact, the code below within the if-clause is similar to what {{lang}} does). In such a case, an explicit language
-	-- won't be available and find_best_script_without_lang() may not be accurate, so we can't do automatic transliteration.
-	if not textobj.noscript then
-		-- As an optimization, don't do script detection on an argument that contains only ASCII.
-		local sc = textobj.sc
-			or lang and lang:findBestScript(text)
-			or not text:find("^[ -~]$") and find_best_script_without_lang(text)
-			or nil
-		-- As an optimization, don't do any of the following if there's no language, script, translit or transcription,
-		-- as will be the case with simple ASCII values.
-		if lang or sc or tr or ts then
-			if not lang then
-				lang = get_lang("und")
+		if alt then
+			if link:find("%[%[") or link:find("%]%]") then
+				local errmsg = ("Can't currently handle embedded links in '%s', with <alt:...> text '%s'"):format(link, alt)
+				error(escape_wikicode(errmsg))
 			end
+			text = ("[[%s|%s]]"):format(link, alt)
+		end
 
-			if tr == "-" then
-				tr = nil
-			elseif not tr and sc and not sc:getCode():find("Lat") then -- Latn, Latf, Latg, pjt-Latn
-				-- might return nil
-				local text_for_tr = text
-				if subst then
-					text_for_tr = apply_subst(text_for_tr, subst)
-				else
-					text_for_tr = remove_links(text)
+		-- See above for `noscript`, meaning HTML was found in the text value, probably generated using {{lang|...}}.
+		-- {{lang}} already script-tags the text and processes embedded language links, so we don't want to do it again (in
+		-- fact, the code below within the if-clause is similar to what {{lang}} does). In such a case, an explicit language
+		-- won't be available and find_best_script_without_lang() may not be accurate, so we can't do automatic transliteration.
+		if not textobj.noscript then
+			-- As an optimization, don't do script detection on an argument that contains only ASCII.
+			sc = sc or textobj.sc
+				or lang and lang:findBestScript(text)
+				or not text:find("^[ -~]$") and find_best_script_without_lang(text)
+				or nil
+			-- As an optimization, don't do any of the following if there's no language, script, translit or transcription,
+			-- as will be the case with simple ASCII values.
+			if lang or sc or tr and not no_tr or ts then
+				if not lang then
+					lang = get_lang("und")
 				end
 
-				tr = (lang:transliterate(text_for_tr, sc))
-			end
+				if tr == "-" or no_tr then
+					tr = nil
+				elseif not tr and sc and not sc:getCode():find("Lat") then -- Latn, Latf, Latg, pjt-Latn
+					-- might return nil
+					local text_for_tr = text
+					if subst then
+						text_for_tr = apply_subst(text_for_tr, subst)
+					else
+						text_for_tr = remove_links(text)
+					end
 
-			if text:find("%[%[") then
-				-- FIXME: embedded_language_links() replaces % signs with their URL-encoded equivalents,
-				-- which messes up URL's that may be present (e.g. if chapterurl= is given). IMO this
-				-- should not happen, and embedded_language_links() should do nothing if no embedded links
-				-- are present. To work around this, only call embedded_language_links() when there are
-				-- embedded links present.
-				text = embedded_language_links({
-					term = text,
-					lang = lang,
-					sc = sc,
-				})
-			end
-			if lang:getCode() ~= "und" or sc and sc:getCode() ~= "Latn" then
-				text = tag_text(text, lang, sc)
-			end
+					tr = (lang:transliterate(text_for_tr, sc))
+				end
 
-			if tr then
-				-- Should we link to the transliteration of languages with lang:link_tr()? Probably not because `text` is not
-				-- likely to be a term that has an entry.
-				tr = tag_translit(tr, lang, "uxquote")
-			end
-			if ts then
-				ts = tag_transcription(ts, lang, "uxquote")
+				if text:find("%[%[") then
+					-- FIXME: embedded_language_links() replaces % signs with their URL-encoded equivalents,
+					-- which messes up URL's that may be present (e.g. if chapterurl= is given). IMO this
+					-- should not happen, and embedded_language_links() should do nothing if no embedded links
+					-- are present. To work around this, only call embedded_language_links() when there are
+					-- embedded links present.
+					text = embedded_language_links({
+						term = text,
+						lang = lang,
+						sc = sc,
+					})
+				end
+				if lang:getCode() ~= "und" or sc and sc:getCode() ~= "Latn" then
+					text = tag_text(text, lang, sc)
+				end
+
+				if tr then
+					-- Should we link to the transliteration of languages with lang:link_tr()? Probably not because `text` is not
+					-- likely to be a term that has an entry.
+					tr = tag_translit(tr, lang, "uxquote")
+				end
+				if ts then
+					ts = tag_transcription(ts, lang, "uxquote")
+				end
 			end
 		end
+
+		return text, tr, ts
 	end
+
+	local text, tr, ts = format_textobj(textobj)
 
 	text = unitalicize_brackets(text)
 	if tag_text_func then
@@ -795,6 +811,8 @@ local function format_annotated_text(textobj, tag_text_func, tag_gloss_func)
 	local parts = {}
 
 	insert(parts, text)
+
+	local lang, f, gloss = textobj.lang, textobj.f, textobj.gloss
 
 	if tr or ts or f or gloss then
 		insert(parts, SPACE_LBRAC)
@@ -814,7 +832,18 @@ local function format_annotated_text(textobj, tag_text_func, tag_gloss_func)
 		if f then
 			for _, ff in ipairs(f) do
 				local ffsc = ff.sc
-				local fflang
+				-- We need the display text minus any language or Wikipedia prefix. .alt would be <alt:...>
+				-- specified by the user, which probably never happens; .display is set if a two-part link or
+				-- Wiki-prefixed form is given, in which case it's just the displayed text; if .display is not set,
+				-- per the documentation of [[Module:parse utilities#parse_term_with_lang]], .link will contain
+				-- the display text minus any prefix.
+				local ffval = ff.val.alt or ff.val.display or ff.val.link
+				local ffval_no_links = ffval
+				-- I *think* this is necessary; e.g. if the term is of the form w:[[foo|bar]], ffval after the above
+				-- will end up as [[foo|bar]].
+				if ffval:find("%[%[") then
+					ffval_no_links = remove_links(ffval)
+				end
 				if not ffsc and ff.quals then
 					local qual = ff.quals[1]
 					if type(qual) == "string" then
@@ -822,22 +851,11 @@ local function format_annotated_text(textobj, tag_text_func, tag_gloss_func)
 					elseif qual:hasType("script") then
 						ffsc = qual
 					else -- language
-						ffsc = qual:findBestScript(ff.val)
-						fflang = qual
+						ffsc = qual:findBestScript(ffval_no_links)
 					end
 				end
-				if not fflang then
-					fflang = get_lang("und")
-				end
-				ffsc = ffsc or find_best_script_without_lang(ff.val)
-				local val = embedded_language_links {
-					term = ff.val,
-					lang = fflang,
-					sc = ffsc,
-				}
-				if fflang:getCode() ~= "und" or ffsc:getCode() ~= "Latn" then
-					val = tag_text(val, fflang, ffsc)
-				end
+				ffsc = ffsc or find_best_script_without_lang(ffval_no_links)
+				local val = format_textobj(ff.val, ffsc, "no_tr")
 				local qual_prefix
 				if ff.quals then
 					for i, qual in ipairs(ff.quals) do
@@ -2569,9 +2587,9 @@ function export.source(args, alias_map, format_as_cite, other_controls)
 		add(bracket_tag)
 		add(" ")
 	end
-	local needs_brackets = args.mention or args.variant or args.brackets
+	local needs_brackets = args.brackets or args.mention
 	if needs_brackets then
-		add(require(css_module).wrap_css { text = LBRAC, group = css_group, id = "brac" })
+		add(require(css_module).wrap_css { text = LBRAC, group = css_group, id = "mention-brac" })
 	end
 
 	formatted_date, need_date = format_date_args {
@@ -3347,7 +3365,7 @@ local function get_quote(args, is_cite)
 			normurl = args.normurl,
 			transliteration = tr,
 			transcription = ts,
-			brackets = args.brackets or args.mention or args.variant,
+			brackets = args.brackets or args.mention,
 			subst = args.subst,
 			lit = args.lit,
 			liturl = args.liturl,
