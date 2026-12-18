@@ -91,6 +91,7 @@ function export.uxquote_t(frame)
 		-- Formatting parameters
 		inline = true,
 		brackets = boolean,
+		collapsed = boolean,
 
 		-- Categorization parameters
 		nocat = not iargs.nocat and boolean or nil,
@@ -148,6 +149,7 @@ function export.uxquote_t(frame)
 		lang = lang,
 		termlang = termlang,
 		inline = inline,
+		collapsed = args.collapsed,
 		quote = iargs.quote,
 		audio = args.audio,
 		source = args.source,
