@@ -114,15 +114,17 @@ local function print_line(table, input, pagename)
 
 	local quote = list[table][thing].text
 
-	local data = { lang = lang_xum, sc = sc_Latn, quote = true }; local bold_indices
+	local data = { lang = lang_xum, quote = true }; local bold_indices
 
 	-- give attested text and translit
-	data.text, data.transliteration, bold_indices = format_text(quote, pagename)
+	local text
+	text, data.tr, bold_indices = format_text(quote, pagename)
+	data.text = {{text = text, sc = sc_Latn}}
 
 	-- give translation
 	local t = list[table][thing].t;
 	if (t) then
-		data.translation = t:gsub("<([^:<>]+):([^:<>]+)>",
+		data.t = t:gsub("<([^:<>]+):([^:<>]+)>",
 			function (word, id)
 				if (bold_indices[tonumber(id)]) then
 					return ("'''%s'''"):format(word);

@@ -42,6 +42,7 @@ local layout_classes = {
 
 local separators = {
 	dash = " ― ",
+	slash = " ／ ",
 	space = " ",
 	open = " (",
 	paren = ")",
@@ -180,16 +181,17 @@ the following fields are recognized in `data` (all are optional except as marked
 * `example_type`: Either "quotation" (if `quote` specified) or "usage example" (otherwise) (REQUIRED).
 
 On output, return an object with four fields, each a list of formatted text objects (empty if absent):
-* `formatted`: Formatted uxquote, including attached decorations (qualifiers, labels and references). Currently always
-  contains exactly one object, including a maintenance message if the primary text is missing.
+* `formatted`: Formatted uxquote, including attached decorations (qualifiers, labels and references). Contains one or
+  more objects, including a maintenance message if the primary text is missing.
 * `tr`: Formatted transliteration.
 * `ts`: Formatted transcription.
 * `norm`: Formatted normalized version of uxquote.
 Each object has a `text` field containing the formatted text and a `lang` field containing the language object.
 Primary and normalized text objects also have a `sc` field containing the script object. Layout information such as
-separators and indentation is not part of these objects. Currently each list contains at most one object.
+separators and indentation is not part of these objects. Only the formatted list currently supports multiple objects. An optional annotation field identifies the
+script, variety or romanization system.
 ]=]
-local function process_uxquote_text(data)
+local function process_single_text(data)
 	local lang = data.lang
 	local termlang = data.termlang
 	local text = data.text
@@ -374,6 +376,63 @@ local function process_uxquote_text(data)
 end
 
 
+-- Normalize the public text-list representation without mutating caller data.
+local function text_list(value, field)
+	if type(value) == "string" then
+		return {{text = value}}
+	end
+	if value == nil then return {} end
+	if type(value) ~= "table" then error(field .. " must be a string or list of text objects") end
+	for k, item in pairs(value) do
+		if type(k) ~= "number" or k < 1 or k > #value or k % 1 ~= 0 or
+			type(item) ~= "table" or (type(item.text) ~= "string" and not (k == 1 and item.text == nil and (field == "text" or field == "origtext"))) then
+			error("Invalid text object in " .. field)
+		end
+	end
+	return value
+end
+
+local function process_uxquote_text(group, context, prefix)
+	local texts = text_list(group.text, prefix .. "text")
+	local trs = text_list(group.tr, prefix .. "tr")
+	local tss = text_list(group.ts, prefix .. "ts")
+	local norms = text_list(group.norm, prefix .. "norm")
+	if #trs > 1 or #tss > 1 or #norms > 1 then
+		error("Multiple transliterations, transcriptions and normalizations are not yet supported")
+	end
+	local function process(item, primary)
+		local d = {}
+		for k, v in pairs(context) do d[k] = v end
+		for k, v in pairs(item) do d[k] = v end
+		d.lang = item.lang or group.lang
+		d.urlparam = item.urlparam or prefix .. "url"
+		local norm = norms[1] or {}
+		d.tr = primary and (trs[1] or {}).text or "-"
+		-- Preserve nil for automatic transliteration on the primary text.
+		if primary then
+			d.tr = (trs[1] or {}).text
+			d.ts = (tss[1] or {}).text
+			d.norm, d.normsc = norm.text, norm.sc
+			d.normurl, d.normurlparam = norm.url, norm.urlparam or prefix .. "normurl"
+		else
+			d.nocat = true
+		end
+		local obj = process_single_text(d)
+		obj.formatted[1].annotation = item.annotation
+		for _, pair in ipairs{{obj.tr, trs}, {obj.ts, tss}, {obj.norm, norms}} do
+			if pair[1][1] and pair[2][1] then pair[1][1].annotation = pair[2][1].annotation end
+		end
+		return obj
+	end
+	local obj = process(texts[1] or {}, true)
+	for i = 2, #texts do
+		if texts[i].text == "" then error("Additional text variants must be nonempty") end
+		table.insert(obj.formatted, process(texts[i], false).formatted[1])
+	end
+	return obj
+end
+
+
 local function format_audio(audio)
 	if audio then
 		return " [[File:" .. audio .. "|25px]]"
@@ -388,91 +447,28 @@ Format a uxquote (usex, quotation or collocation). Implementation of {{tl|ux}}~{
 {{tl|quote}}~{{tl|quotei}}; {{tl|co}}~{{tl|coi}}~{{tl|coa}}; the quotation portion of {{tl|quote-*}} templates (e.g.
 {{tl|quote-book}}, {{tl|quote-journal}}, {{tl|quote-web}}, etc.); and the quotation portion of {{tl|RQ}}.
 
-Takes a single object `data`, containining the following fields:
-
-* `text`: The text of the uxquote to format. Semi-mandatory (a maintenance line is displayed if missing).
-* `lang`: The language object of the text. Mandatory. May be an etymology language.
-* `termlang`: The language object of the term, which may be different from the language of the text. Defaults to `lang`.
-	Used for categories. May be an etymology language.
-* `sc`: The script object of the text. Autodetected if not given.
-* `url`: An optional URL indicating the source of the text.
-* `urlparam`: Name of the parameter with which `url` was specified. Defaults to {"url"}.
-* `quote`: If specified, this is a quotation rather than a usex (uses a different CSS class that affects formatting).
-	If the value is {"quote-meta"}, this is coming from {{tl|quote-*}} or {{tl|RQ}} (which affects the CSS classes).
-* `inline`: If specified, format the uxquote inline (on one line).
-* `translation`: Translation of the uxquote, if in a foreign language.
-* `translationurl`: An optional URL indicating the source of the translation.
-* `translationurlparam`: Name of the parameter with which `translationurl` was specified. Defaults to {"turl"}.
-* `lit`: Literal translation (if the translation in `translation` is idiomatic and differs significantly from the
-	literal translation).
-* `liturl`: An optional URL indicating the source of the literal translation. Defaults to {"liturl"}.
-* `liturlparam`: Name of the parameter with which `liturl` was specified.
-* `normalization`: Normalized version of the uxquote (esp. for older languages where nonstandard spellings were common).
-* `normsc`: Script object of the normalized text. If unspecified, use the script object given in `sc` if any, otherwise
-	do script detection on the normalized text. If "auto", do script detection on the normalized text even if
-	a script was specified in `sc`.
-* `normurl`: An optional URL indicating the source of the normalized text.
-* `normurlparam`: Name of the parameter with which `normurl` was specified. Defaults to {"normurl"}.
-* `transliteration`: Transliteration of the uxquote. If unspecified, transliterate the normalization if specified and
-	not in a Latin script and transliterable, otherwise fall back to transliterating the uxquote text.
-* `transcription`: Transcription of the uxquote, for languages where the transliteration differs significantly from the
-	pronunciation.
-* `subst`: String indicating substitutions to perform on the uxquote and normalization prior to transliterating them.
-	Multiple substs are comma-separated and individual substs are of the form ` ``from``//``to`` ` where ``from`` is a
-	Lua pattern and ``to`` is a Lua replacement spec. (``` ``from``/``to`` ``` is also recognized if no `//` is present in
-	the substitution.)
-* `q`: If specified, a list of left qualifiers to display before the uxquote text.
-* `qq`: If specified, a list of right qualifiers to display after the uxquote text.
-* `l`: List of left labels.
-* `ll`: List of right labels.
-* `refs`: List of references of the form accepted by [[Module:references]].
-* `addl`: Additional text to append to the end, similar to the {{para|addl}} parameter of form-of templates.
-	See [[Module:decorations]] for the exact formatting rules.
-* `audio`: Name of the audio file containing the uxquote in spoken form.
-* `orig`: Original text, if the primary text of the uxquote is a translation.
-* `origlang`: The language object of the original text. Mandatory if original text given. May be an etymology language.
-* `origsc`: The script object of the original text. Autodetected if not given.
-* `origurl`: An optional URL indicating the source of the original text.
-* `origurlparam`: Name of the parameter with which `origurl` was specified. Defaults to {"origurl"}.
-* `orignorm`: Normalized version of the original text (esp. for older languages where nonstandard spellings were
-	common).
-* `orignormsc`: Script object of the normalized original text. If unspecified, use the script object given in `origsc`
-	if any, otherwise do script detection on the normalized original text. If {"auto"}, do script detection on the
-	normalized text even if a script was specified in `origsc`.
-* `orignormurl`: An optional URL indicating the source of the normalized original text.
-* `orignormurlparam`: Name of the parameter with which `orignormurl` was specified. Defaults to {"orignormurl"}.
-* `origtr`: Transliteration of the original text. If unspecified, transliterate the normalized original text if
-	specified and not in a Latin script and transliterable, otherwise fall back to transliterating the original text.
-* `origts`: Transcription of the original text, for languages where the transliteration differs significantly from the
-	pronunciation.
-* `origsubst`: String indicating substitutions to perform on the original text and normalization thereof prior to
-	transliterating them. Multiple substs are comma-separated and individual substs are of the same form as the `subst`
-	field above.
-* `origq`: If specified, a list of left qualifiers to display before the original text.
-* `origqq`: If specified, a list of right qualifiers to display after the original text.
-* `origl`: If specified, a list of left labels to display before the original text.
-* `origll`: If specified, a list of right labels to display after the original text.
-* `origrefs`: If specified, a list of references of the form accepted by [[Module:references]] to display directly
-	after the original text.
-* `origaddl`: Additional text to append to the end of the original text, similar to the {{para|addl}} parameter of
-	form-of templates. See [[Module:decorations]] for the exact formatting rules.
-* `source`: Source of the quotation, displayed in parens after the quotation text.
-* `footer`: Footer displaying miscellaneous information, shown after the quotation. (Typically this should be in a
-	small font.)
-* `nocat`: Suppress categorization.
-* `noreq`: Suppress request for translation when no translation provided.
-* `sortkey`: Sort key for categories.
-* `brackets`: If specified, show a bracket at the end (used with {{para|brackets}} in {{tl|quote-*}} templates, which
-	show the bracket at the beginning, to indicate a mention rather than a use).
-* `class`: Additional CSS class surrounding the entire formatted text.
+Takes a data object with lang, optional termlang, and text, tr, ts, norm, t and lit.
+Each content field accepts a string or a dense list of objects with a text field.
+Primary text objects support sc, annotation, url, urlparam, subst, q, qq, l, ll, refs and addl.
+Normalization supports sc (including "auto"), url, urlparam and annotation; tr and ts support annotation.
+Translation and literal translation support url and urlparam. Multiple primary texts are supported;
+other lists currently accept at most one object. Missing tr requests automatic transliteration; "-" suppresses it.
+orig is an optional group with lang, text, tr, ts and norm. Other example-wide fields are inline, quote,
+audio, source, footer, nocat, noreq, sortkey, brackets, class and pagename.
 ]==]
 function export.format_uxquote(data)
+	local allowed = {lang=true, termlang=true, text=true, tr=true, ts=true, norm=true, t=true, lit=true,
+		orig=true, inline=true, quote=true, audio=true, source=true, footer=true, nocat=true,
+		noreq=true, sortkey=true, brackets=true, class=true, pagename=true}
+	for k in pairs(data) do if not allowed[k] then error("Unknown uxquote field: " .. tostring(k)) end end
 	local lang = data.lang
 	local termlang = data.termlang or lang
-	local translation, translationurl, translationurlparam =
-		data.translation, data.translationurl, data.translationurlparam
+	local translations, literals = text_list(data.t, "t"), text_list(data.lit, "lit")
+	if #translations > 1 or #literals > 1 then error("Multiple translations are not yet supported") end
+	local t, literal = translations[1] or {}, literals[1] or {}
+	local translation, translationurl, translationurlparam = t.text, t.url, t.urlparam
 	local quote = data.quote
-	local lit, liturl, liturlparam = data.lit, data.liturl, data.liturlparam
+	local lit, liturl, liturlparam = literal.text, literal.url, literal.urlparam
 	local audio = data.audio
 	local source = data.source
 	local footer = data.footer
@@ -510,61 +506,10 @@ function export.format_uxquote(data)
 	local example_type = quote and "quotation" or "usage example" -- used in error messages and categories
 	local categories = {}
 
-	local uxquote_obj = process_uxquote_text {
-		lang = lang,
-		termlang = termlang,
-		text = data.text,
-		sc = data.sc,
-		tr = data.transliteration,
-		ts = data.transcription,
-		url = data.url,
-		urlparam = data.urlparam or "url",
-		norm = data.normalization,
-		normsc = data.normsc,
-		normurl = data.normurl,
-		normurlparam = data.normurlparam or "normurl",
-		subst = data.subst,
-		quote = data.quote,
-		title = title,
-		q = data.q,
-		qq = data.qq,
-		l = data.l,
-		ll = data.ll,
-		refs = data.refs,
-		addl = data.addl,
-		nocat = data.nocat,
-		categories = categories,
-		example_type = example_type,
-	}
-
-	local orig_obj = data.orig and process_uxquote_text {
-		lang = data.origlang,
-		-- Any categories derived from the original text should use the language of the main text or the term inside it,
-		-- not the language of the original text.
-		termlang = termlang,
-		text = data.orig,
-		sc = data.origsc,
-		tr = data.origtr,
-		ts = data.origts,
-		url = data.origurl,
-		urlparam = data.origurlparam or "origurl",
-		norm = data.orignorm,
-		normsc = data.orignormsc,
-		normurl = data.orignormurl,
-		normurlparam = data.orignormurlparam or "orignormurl",
-		subst = data.origsubst,
-		quote = data.quote,
-		title = title,
-		q = data.origq,
-		qq = data.origqq,
-		l = data.origl,
-		ll = data.origll,
-		refs = data.origrefs,
-		addl = data.origaddl,
-		nocat = data.nocat,
-		categories = categories,
-		example_type = example_type,
-	} or nil
+	local context = {termlang = termlang, quote = quote, title = title, nocat = data.nocat,
+		categories = categories, example_type = example_type}
+	local uxquote_obj = process_uxquote_text(data, context, "")
+	local orig_obj = data.orig and process_uxquote_text(data.orig, context, "orig") or nil
 
 	if translation == "-" then
 		translation = nil
@@ -574,7 +519,7 @@ function export.format_uxquote(data)
 		translation = span(css_classes.translation, translation)
 	elseif not noreq then
 		local langcode = lang:getFullCode()
-		local origlangcode = data.origlang and data.origlang:getFullCode()
+		local origlangcode = data.orig and data.orig.lang and data.orig.lang:getFullCode()
 		if langcode ~= "en" and langcode ~= "mul" and langcode ~= "und" and origlangcode ~= "en" then
 			-- add trreq category if translation is unspecified and language is not english, translingual or
 			-- undetermined
@@ -591,23 +536,40 @@ function export.format_uxquote(data)
 
 	local layout = data.inline == "auto" and "auto" or data.inline and "inline" or "multiline"
 
+	local function annotated_text(item)
+		return item.text .. (item.annotation and item.annotation ~= "" and
+			" " .. span("usex-annotation", "&#91;" .. item.annotation .. "&#93;") or "")
+	end
+
 	local function annotation_lines(obj)
 		local lines = {}
 		for _, norm in ipairs(obj.norm) do
-			table.insert(lines, {text = norm.text, sep = "space"})
+			table.insert(lines, {text = annotated_text(norm), sep = "space"})
 		end
 		for _, tr in ipairs(obj.tr) do
-			table.insert(lines, {text = tr.text, sep = "dash"})
+			table.insert(lines, {text = annotated_text(tr), sep = "dash"})
 		end
 		for _, ts in ipairs(obj.ts) do
-			table.insert(lines, {text = ts.text, sep = obj.tr[1] and "space" or "dash"})
+			table.insert(lines, {text = annotated_text(ts), sep = obj.tr[1] and "space" or "dash"})
 		end
 		return lines
 	end
 
-	local lines = annotation_lines(uxquote_obj)
+	local lines = {}
+	for i = 2, #uxquote_obj.formatted do
+		table.insert(lines, {text = annotated_text(uxquote_obj.formatted[i]), sep = "slash", primary_variant = true})
+	end
+	for _, line in ipairs(annotation_lines(uxquote_obj)) do
+		table.insert(lines, line)
+	end
 	if orig_obj then
-		table.insert(lines, {text = "[" .. original_text .. orig_obj.formatted[1].text .. "]", sep = "open"})
+		for i, item in ipairs(orig_obj.formatted) do
+			table.insert(lines, {
+				text = (i == 1 and "[" .. original_text or "") .. annotated_text(item) ..
+					(i == #orig_obj.formatted and "]" or ""),
+				sep = i == 1 and "open" or "slash",
+			})
+		end
 		local orig_lines = annotation_lines(orig_obj)
 		if orig_lines[1] then
 			table.insert(lines, {sublines = orig_lines})
@@ -645,7 +607,7 @@ function export.format_uxquote(data)
 		local content = line.text and span(layout_classes.text, line.text .. bracket) or
 			format_lines(line.sublines, bracket)
 		if block then
-			return ('<dd class="%s"%s%s>%s</dd>'):format(layout_classes.line,
+			return ('<dd class="%s"%s%s>%s</dd>'):format(layout_classes.line .. (line.primary_variant and " usex-primary-variant" or ""),
 				line.sep and (' data-sep="%s"'):format(line.sep) or "",
 				line.close and (' data-close="%s"'):format(line.close) or "", content)
 		end
@@ -661,7 +623,7 @@ function export.format_uxquote(data)
 		return wrap(block and "dl" or "span", layout_classes.lines, table.concat(result))
 	end
 
-	local text = uxquote_obj.formatted[1].text .. format_audio(audio)
+	local text = annotated_text(uxquote_obj.formatted[1]) .. format_audio(audio)
 	local bracket = data.brackets and span((quote and "quote" or "cite") .. "-mention-brac", "]") or ""
 	local result = lines[1] and span(layout_classes.text, text) .. format_lines(lines, bracket) or
 		span(layout_classes.text, text .. bracket)
