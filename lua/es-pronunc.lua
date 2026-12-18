@@ -10,6 +10,7 @@ local m_IPA = require("Module:IPA")
 local m_str_utils = require("Module:string utilities")
 local m_table = require("Module:table")
 local audio_module = "Module:audio"
+local decorations_module = "Module:decorations"
 local headword_data_module = "Module:headword/data"
 local homophones_module = "Module:homophones"
 local hyphenation_module = "Module:hyphenation"
@@ -17,7 +18,6 @@ local labels_module = "Module:labels"
 local links_module = "Module:links"
 local parameters_module = "Module:parameters"
 local parse_utilities_module = "Module:parse utilities"
-local pron_qualifier_module = "Module:pron qualifier"
 local references_module = "Module:references"
 local rhymes_module = "Module:rhymes"
 
@@ -53,8 +53,8 @@ in the way of pronouncing certain phonemes. You can think of a dialect as a coll
 For example, one isogloss is "distinción" (pronouncing written ''s'' and ''c/z'' differently) vs. "seseo"
 (pronouncing them the same). Another is "lleísmo" (pronouncing written ''ll'' and ''y'' differently) vs.
 "yeísmo" (pronouncing them the same). The dominant pronunciation in Spain can be described as
-distinción + yeísmo, while the pronunciation in rural northern Spain can be described as distinción + lléismo
-and the pronunciation across much of the Andes mountains and the Philippines can be described as seseo + lléismo.
+distinción + yeísmo, while the pronunciation in rural northern Spain can be described as distinción + lleísmo
+and the pronunciation across much of the Andes mountains, Paraguay, and the Philippines can be described as seseo + lleísmo.
 
 Specifically, the following isoglosses are recognized (note, the isogloss specs as used in this module
 dispense with written accents):
@@ -68,14 +68,18 @@ dispense with written accents):
                pronounced as /ʃ/
 -- "zheismo" = a type of Rioplatense speech, found outside of Buenos Aires, where ''ll'' and ''y'' are
                pronounced as /ʒ/
+-- "quito" = seseo + lleismo, but pronouncing  ''ll'' as /ʒ/
+-- "yucatan" = seseo + yeismo, intervocalic ''y'' is pronounced ''i'' and lost in contact with ''i'' or ''e''
 
-These isoglosses can be combined to yield one of the following six dialects:
+These isoglosses can be combined to yield one of the following eight dialects:
 -- "distincion-lleismo": distinción + lleísmo
 -- "distincion-yeismo": distinción + yeísmo
 -- "seseo-lleismo": seseo + lleísmo
 -- "seseo-yeismo": seseo + yeísmo
 -- "rioplatense-sheismo": Rioplatense with /ʃ/ (Buenos Aires)
 -- "rioplatense-zheismo": Rioplatense with /ʒ/ (non-Buenos Aires)
+-- "quito"
+-- "yucatan"
 
 A "style" here is a set of dialects that pronounce a given word in a given fashion. For example, if we are only
 considering the distinción/seseo and lleísmo/yeísmo isoglosses, there are four conceivable dialects (all of
@@ -83,7 +87,7 @@ which in fact exist). However, for a given word, more than one dialect may prono
 example, a word like [[paz]] has a ''z'' but no ''ll'', and so there are only two possible pronunciations for
 the four dialects. Here, the two styles are "Spain" and "Latin America". Correspondingly, a word like [[pollo]]
 with an ''ll'' but no ''z'' has two styles, which can approximately be described as "most of Spain and Latin
-America" vs. "rural northern Spain, Andes Mountains, Philippines".
+America" vs. "rural northern Spain, Andes Mountains, Paraguay, Philippines".
 
 A "style spec" (indicated by the style= parameter to {{es-IPA}}) restricts the output to certain styles.
 A style spec can be one of the following:
@@ -102,6 +106,7 @@ represented using {{es-pr}} as {{es-pr|blutuz<style:distincion>|blutud<style:ses
 
 local lang = require("Module:languages").getByCode("es")
 
+local decompose = require("Module:es-common").decompose
 local u = m_str_utils.char
 local rfind = m_str_utils.find
 local rsubn = m_str_utils.gsub
@@ -115,7 +120,6 @@ local AC = u(0x0301) -- acute =  ́
 local GR = u(0x0300) -- grave =  ̀
 local CFLEX = u(0x0302) -- circumflex =  ̂
 local TILDE = u(0x0303) -- tilde =  ̃
-local DIA = u(0x0308) -- diaeresis =  ̈
 
 local SYLDIV = u(0xFFF0) -- used to represent a user-specific syllable divider (.) so we won't change it
 local vowel = "aeiouüyAEIOUÜY" -- vowel; include y so we get single-word y correct and for syllabifying from spelling
@@ -172,18 +176,6 @@ local function rsub_repeatedly(term, foo, bar)
 	end
 end
 
-local function decompose(text)
-	-- decompose everything but ñ and ü
-	text = unfd(text)
-	text = rsub(text, ".[" .. TILDE .. DIA .. "]", {
-		["n" .. TILDE] = "ñ",
-		["N" .. TILDE] = "Ñ",
-		["u" .. DIA] = "ü",
-		["U" .. DIA] = "Ü",
-	})
-	return text
-end
-
 local function split_on_comma(term)
 	if not term then
 		return nil
@@ -219,6 +211,8 @@ local function construct_default_differences(dialect)
 			lleismo_different = false,
 			sheismo_different = false,
 			need_rioplat = false,
+			need_quito = false,
+			need_yucatan = false,
 		}
 	end
 	return nil
@@ -333,20 +327,24 @@ end
 --
 function export.IPA(text, dialect, phonetic)
 	local distincion = dialect == "distincion-lleismo" or dialect == "distincion-yeismo"
-	local lleismo = dialect == "distincion-lleismo" or dialect == "seseo-lleismo"
+	local lleismo = dialect == "distincion-lleismo" or dialect == "seseo-lleismo" or dialect == "quito"
 	local rioplat = dialect == "rioplatense-sheismo" or dialect == "rioplatense-zheismo"
 	local sheismo = dialect == "rioplatense-sheismo"
+	local quito = dialect == "quito"
+	local yucatan = dialect == "yucatan"
 	local distincion_different = false
 	local lleismo_different = false
 	local need_rioplat = false
+	local need_quito = false
+	local need_yucatan = false
 	local initial_hi = false
 	local sheismo_different = false
 	-- start at FFF1 because FFF0 is used for SYLDIV
 	local TEMP_Y = u(0xFFF1)
 	local TEMP_W = u(0xFFF2)
 
-	text = ulower(text or mw.title.getCurrentTitle().text)
-	-- decompose everything but ñ and ü
+	text = ulower(text or mw.loadData("Module:headword/data").pagename)
+	-- decompose everything but ç, ñ and ü
 	text = decompose(text)
 	-- convert commas and en/en dashes to IPA foot boundaries
 	text = rsub(text, "%s*[,–—]%s*", " | ")
@@ -399,7 +397,7 @@ function export.IPA(text, dialect, phonetic)
 	text = rsub(text, "#desh", "!") --temporary symbol
 	text = rsub(text, "sh", "ʃ")
 	text = rsub(text, "!", "#desh") --restore
-	text = rsub(text, "#p([st])", "#%1") -- [[psicología]], [[pterodáctilo]]
+	text = rsub(text, "#[ckp]([st])", "#%1") -- [[ctónico]], [[psicología]], [[pterodáctilo]]
 
 	--x
 	text = rsub(text, "#x", "#s") -- xenofobia, xilófono, etc.
@@ -415,7 +413,7 @@ function export.IPA(text, dialect, phonetic)
 	text = rsub(text, "qu([ie])", "k%1")
 	text = rsub(text, "ü", "u") -- [[Düsseldorf]], [[hübnerita]], obsolete [[freqüentemente]], etc.
 	text = rsub(text, "q", "k") -- [[quark]], [[Qatar]], [[burqa]], [[Iraq]], etc.
-	text = rsub(text, "z", distincion and "θ" or "z") -- not the real LatAm sound
+	text = rsub(text, "[zç]", distincion and "θ" or "z") -- not the real LatAm sound; "ç" became "z" in 1726
 	if rfind(text, "[θz]") then
 		distincion_different = true
 	end
@@ -433,7 +431,18 @@ function export.IPA(text, dialect, phonetic)
 
 	-- handle double consonants that have a pronunciation different from their single equivalents
 	-- double l
-	text, lleismo_different = rsubb(text, "ll", lleismo and "ʎ" or "ɟ")
+	lleismo_different = rfind(text, "ll")
+	need_quito = lleismo_different and rfind(text, "ɟ")
+	text = rsub(text, "ll", lleismo and "ʎ" or "ɟ")
+
+	-- handle intervocalic -y-
+	need_yucatan = rfind(text, V .. accent_c .. "*" .. sylsep_c .. "*[ʎɟ]" .. V)
+	if yucatan then
+		text = rsub_repeatedly(text, "([ei]" .. accent_c .. "*" .. sylsep_c .. "*)ɟ(" .. V .. ")", "%1.%2")
+		text = rsub_repeatedly(text, "(" .. V .. accent_c .. "*" .. sylsep_c .. "*)ɟ" .. "([ei])", "%1.%2")
+		text = rsub_repeatedly(text, "(" .. V .. accent_c .."*" .. sylsep_c .. "*)ɟ(" .. V .. ")", "%1i%2")
+	end
+
 	-- trill in #r, lr ([[alrededor]], [[malrotar]]), nr ([[enriquecer]], [[sonrisa]], etc.), sr ([[Israel]],
 	-- [[desregular]], etc.), zr ([[Azrael]], [[cruzrojista]]), rr
 	text = rsub(text, "ɾɾ", "r")
@@ -550,16 +559,25 @@ function export.IPA(text, dialect, phonetic)
 	--make all primary stresses but the last one be secondary
 	text = rsub_repeatedly(text, "ˈ(.+)ˈ", "ˌ%1ˈ")
 
-	if not initial_hi and rfind(text, "[ʎɟ]") then
+	if (not initial_hi and rfind(text, "[ʎɟ]")) or (rfind(text, sylsep_c .. "[ʎɟ]")) then
 		sheismo_different = true
 	end
 	if rioplat then
-		if sheismo then
-			text = rsub(text, "ɟ", "ʃ")
+		if not initial_hi then
+			if sheismo then
+				text = rsub(text, "ɟ", "ʃ")
+			else
+				text = rsub(text, "ɟ", "ʒ")
+			end
 		else
-			text = rsub(text, "ɟ", "ʒ")
+			if sheismo then
+				text = rsub(text, sylsep_c .. "(ɟ)", "ʃ")
+			else
+				text = rsub(text, sylsep_c .. "(ɟ)", "ʒ")
+			end
 		end
 	end
+	if quito then text = rsub(text, "ʎ", "ʒ") end
 
 	--phonetic transcription
 	if phonetic then
@@ -658,6 +676,8 @@ function export.IPA(text, dialect, phonetic)
 			lleismo_different = lleismo_different,
 			need_rioplat = initial_hi or sheismo_different,
 			sheismo_different = sheismo_different,
+			need_quito = need_quito,
+			need_yucatan = need_yucatan,
 		}
 	end
 	local ret = {
@@ -716,7 +736,7 @@ end
 --    that no tag text is to be displayed. Note that the pronunciation shown in the default "hidden" form is taken
 --    from the first style in the style group.
 -- 4. INNER_STYLE is a table of the form {tag = "SHOWN_TAG", pronun = {PRONUN, PRONUN, ...}}. This describes a single
---    style (such as for the Andes Mountains in the case where the seseo+lleismo accent differs from all others), to
+--    style (such as for the Andes Mountains and Paraguay in the case where the seseo+lleismo accent differs from all others), to
 --    be shown on a single line. `tag` is the text preceding the displayed pronunciation, or `false` if no tag text
 --    is to be displayed. PRONUN is a table as described above and describes a particular pronunciation.
 --
@@ -736,7 +756,7 @@ end
 -- {
 --   rhyme = "RHYME_PRONUN",
 --   num_syl = {NUM, NUM, ...},
---   qualifiers = nil or {QUALIFIER, QUALIFIER, ...},
+--   q = nil or {QUALIFIER, QUALIFIER, ...},
 --   differences = {FLAG = BOOLEAN, FLAG = BOOLEAN, ...},
 -- }
 --
@@ -746,7 +766,7 @@ end
 -- bio.lo.gí.a or bi.o.lo.gí.a). `num_syl` is used to generate syllable-count categories such as
 -- [[Category:Rhymes:Spanish/ia/4 syllables]] in addition to [[Category:Rhymes:Spanish/ia]]. `num_syl` may be nil to
 -- suppress the generation of syllable-count categories; this is typically the case with multiword terms.
--- `qualifiers`, if non-nil, comes from the user using the syntax e.g. <rhyme:iʃa<q:Buenos Aires>>.
+-- `q`, if non-nil, comes from the user using the syntax e.g. <rhyme:iʃa<q:Buenos Aires>>.
 --
 -- The value of the `differences` field in the PRONUN table (which, as noted above, only needs to be present for the
 -- "distincion-lleismo" dialect, and otherwise should be nil) is a table containing flags indicating whether and how
@@ -758,6 +778,8 @@ end
 --   lleismo_different = BOOLEAN,
 --   need_rioplat = BOOLEAN,
 --   sheismo_different = BOOLEAN,
+--   need_quito = BOOLEAN,
+--   need_yucatan = BOOLEAN,
 -- }
 --
 -- where:
@@ -765,6 +787,8 @@ end
 -- 2. `lleismo_different` should be `true` if the "lleismo" and "yeismo" pronunciations differ;
 -- 3. `need_rioplat` should be `true` if the Rioplatense pronunciations differ from the seseo+yeismo pronunciation;
 -- 4. `sheismo_different` should be `true` if the "sheismo" and "zheismo" pronunciations differ.
+-- 5. `need_quito` should be `true` if the "quito" and "zheismo" pronunciations differ.
+-- 6. `need_yucatan` should be `true` if the "yucatan" and "yeismo" pronunciations differ;
 local function express_all_styles(style_spec, dodialect)
 	local ret = {
 		pronun = {},
@@ -772,12 +796,14 @@ local function express_all_styles(style_spec, dodialect)
 	}
 
 	local need_rioplat
+	local need_quito
+	local need_yucatan
 
 	-- Add a style object (see INNER_STYLE above) that represents a particular style to `ret.expressed_styles`.
 	-- `hidden_tag` is the tag text to be used when the style group containing the style is in the default "hidden"
 	-- state (e.g. "Spain", "Latin America" or false if there is only one style group and no tag text should be
 	-- shown), while `tag` is the tag text to be used when the individual style is shown (e.g. a description such as
-	-- "most of Spain and Latin America", "Andes Mountains" or "everywhere but Argentina and Uruguay").
+	-- "most of Spain and Latin America", "Andes Mountains and Paraguay" or "everywhere but Argentina and Uruguay").
 	-- `representative_dialect` is one of the dialects that this style represents, and whose pronunciation is stored in
 	-- the style object. `matching_styles` is a hyphen separated string listing the isoglosses described by this style.
 	-- For example, if the term has an ''ll'' but no ''c/z'', the `tag` text for the yeismo pronunciation will be
@@ -790,6 +816,14 @@ local function express_all_styles(style_spec, dodialect)
 		-- If the Rioplatense pronunciation isn't distinctive, add all Rioplatense isoglosses.
 		if not need_rioplat then
 			matching_styles = matching_styles .. "-rioplatense-sheismo-zheismo"
+		end
+		-- also Quito
+		if not need_quito then
+			matching_styles = matching_styles .. "-quito"
+		end
+		-- Yucatan
+		if not need_yucatan then
+			matching_styles = matching_styles .. "-yucatan"
 		end
 		-- If style specified, make sure it matches the requested style.
 		local style_matches
@@ -858,7 +892,7 @@ local function express_all_styles(style_spec, dodialect)
 	-- differ. Then we take the union of these differences across the respellings.
 	dodialect(ret, "distincion-lleismo")
 	local differences = {}
-	for _, difftype in ipairs { "distincion_different", "lleismo_different", "need_rioplat", "sheismo_different" } do
+	for _, difftype in ipairs { "distincion_different", "lleismo_different", "need_rioplat", "sheismo_different", "need_quito", "need_yucatan" } do
 		for _, pronun in ipairs(ret.pronun["distincion-lleismo"]) do
 			if pronun.differences[difftype] then
 				differences[difftype] = true
@@ -869,36 +903,70 @@ local function express_all_styles(style_spec, dodialect)
 	local lleismo_different = differences.lleismo_different
 	need_rioplat = differences.need_rioplat
 	local sheismo_different = differences.sheismo_different
+	need_quito = differences.need_quito
+	need_yucatan = differences.need_yucatan
 
 	-- Now, based on the observed differences, figure out how to combine the individual dialects into styles and
 	-- style groups.
 	if not distincion_different and not lleismo_different then
 		if not need_rioplat then
-			express_style(false, false, "distincion-lleismo", "distincion-seseo-lleismo-yeismo")
+			if not need_yucatan then
+				express_style(false, false, "distincion-lleismo", "distincion-seseo-lleismo-yeismo")
+			else
+				express_style(false, "everywhere but northern <<Mexico>>, <<Yucatán>> and <<Central America>> (except <<Panama>>)", "distincion-lleismo", "distincion-seseo-lleismo-yeismo")
+			end
 		else
-			express_style(false, "everywhere but Argentina and Uruguay", "distincion-lleismo",
+			if not need_yucatan then
+				express_style(false, "everywhere but <<{{w|Pampas}}>> and southern <<Argentina>> and <<Uruguay>>", "distincion-lleismo",
 			"distincion-seseo-lleismo-yeismo")
+			else
+				express_style(false, "everywhere but <<{{w|Pampas}}>> and southern <<Argentina>>, <<Uruguay>>, northern <<Mexico>>, <<Yucatán>> and <<Central America>> (except <<Panama>>)", "distincion-lleismo", "distincion-seseo-lleismo-yeismo")
+			end
 		end
 	elseif distincion_different and not lleismo_different then
-		express_style("Spain", "Spain", "distincion-lleismo", "distincion-lleismo-yeismo")
-		express_style("Latin America, Philippines", "Latin America, Philippines", "seseo-lleismo", "seseo-lleismo-yeismo")
+		express_style("<<Spain>>, <<Equatorial Guinea>>", "<<Spain>>, <<Equatorial Guinea>>", "distincion-lleismo", "distincion-lleismo-yeismo")
+		if not need_rioplat and not need_yucatan then
+			express_style("<<Latin America>>, <<Philippines>>", "<<Latin America>>, <<Philippines>>", "seseo-lleismo", "seseo-lleismo-yeismo")
+		else
+			express_style("<<Latin America>>, <<Philippines>>", "most of <<Latin America>>, <<Philippines>>", "seseo-lleismo", "seseo-lleismo-yeismo")
+		end
 	elseif not distincion_different and lleismo_different then
-		express_style(false, "most of Spain and Latin America", "distincion-yeismo", "distincion-seseo-yeismo")
-		express_style(false, "rural northern Spain, Andes Mountains, Philippines", "distincion-lleismo", "distincion-seseo-lleismo")
+		express_style(false, "<<Spain>>, most of <<Latin America>>, <<Equatorial Guinea>>", "distincion-yeismo", "distincion-seseo-yeismo")
+		express_style(false, "<<rural>> <<northern Spain>>, northern and central <<Andes>> (except central <<Ecuador>>), <<Bolivia>>, <<Paraguay>>, northeastern <<Argentina>>, <<Philippines>>", "distincion-lleismo", "distincion-seseo-lleismo")
 	else
-		express_style("Spain", "most of Spain", "distincion-yeismo")
-		express_style("Latin America", "most of Latin America", "seseo-yeismo")
-		express_style("Spain", "rural northern Spain", "distincion-lleismo")
-		express_style("Latin America", "Andes Mountains, Philippines", "seseo-lleismo")
+		express_style("<<Spain>>, <<Equatorial Guinea>>", "most of <<Spain>>, <<Equatorial Guinea>>", "distincion-yeismo")
+		express_style("<<Latin America>>", "most of <<Latin America>>", "seseo-yeismo")
+		express_style("<<Spain>>, <<Equatorial Guinea>>", "<<rural>> <<northern Spain>>", "distincion-lleismo")
+		express_style("<<Latin America>>", "northern and central <<Andes>> (except central <<Ecuador>>), <<Bolivia>>, <<Paraguay>>, northeastern <<Argentina>>, <<Philippines>>", "seseo-lleismo")
 	end
 	if need_rioplat then
-		local hidden_tag = distincion_different and "Latin America" or false
-		if sheismo_different then
-			express_style(hidden_tag, "Buenos Aires and environs", "rioplatense-sheismo", "seseo-rioplatense-sheismo")
-			express_style(hidden_tag, "elsewhere in Argentina and Uruguay", "rioplatense-zheismo", "seseo-rioplatense-zheismo")
+		if lleismo_different then
+			local hidden_tag = distincion_different and "<<Latin America>>" or false
+			if sheismo_different then
+				if not need_quito then
+					express_style(hidden_tag, "<<Buenos Aires>> and environs", "rioplatense-sheismo", "seseo-rioplatense-sheismo")
+					express_style(hidden_tag, "central <<Ecuador>>, <<Santiago del Estero>> and environs, elsewhere in <<{{w|Pampas}}>> and southern <<Argentina>>, <<Uruguay>>", "rioplatense-zheismo", "seseo-rioplatense-zheismo-quito")
+				else
+					express_style(hidden_tag, "central <<Ecuador>>, <<Santiago del Estero>> and environs", "quito", "seseo-quito")
+					express_style(hidden_tag, "<<Buenos Aires>> and environs", "rioplatense-sheismo", "seseo-rioplatense-sheismo")
+					express_style(hidden_tag, "elsewhere in <<{{w|Pampas}}>> and southern <<Argentina>>, <<Uruguay>>", "rioplatense-zheismo", "seseo-rioplatense-zheismo")
+				end
+			else
+				express_style(hidden_tag, "<<{{w|Pampas}}>> and southern <<Argentina>>, <<Uruguay>>", "rioplatense-sheismo", "seseo-rioplatense-sheismo-zheismo")
+			end
 		else
-			express_style(hidden_tag, "Argentina and Uruguay", "rioplatense-sheismo", "seseo-rioplatense-sheismo-zheismo")
+			local hidden_tag = distincion_different and "<<Latin America>>, <<Philippines>>" or false
+			if sheismo_different then
+				express_style(hidden_tag, "<<Buenos Aires>> and environs", "rioplatense-sheismo", "seseo-rioplatense-sheismo")
+				express_style(hidden_tag, "elsewhere in <<{{w|Pampas}}>> and southern <<Argentina>>, <<Uruguay>>", "rioplatense-zheismo", "seseo-rioplatense-zheismo")
+			else
+				express_style(hidden_tag, "<<{{w|Pampas}}>> and southern <<Argentina>>, <<Uruguay>>", "rioplatense-sheismo", "seseo-rioplatense-sheismo-zheismo")
+			end
 		end
+	end
+	if need_yucatan then
+		local hidden_tag = distincion_different and (lleismo_different and "<<Latin America>>" or "<<Latin America>>, <<Philippines>>") or false
+		express_style(hidden_tag, "northern <<Mexico>>, <<Yucatán>>, <<Central America>> (except <<Panama>>)", "yucatan")
 	end
 
 	-- If only one style group, don't indicate the style.
@@ -1017,15 +1085,14 @@ local function generate_pronun(args)
 		-- currently matter because we assume all characters have the same width. If we change the width computation
 		-- in a way that requires the correct order, we need changes to the code below.
 		for j, pronun in ipairs(expressed_style.pronun) do
-			-- Add tag to left qualifiers if first one
-			-- FIXME: Consider using accent qualifier for the tag instead.
-			local qs = pronun.q
-			if j == 1 and tag then
-				if qs then
-					qs = m_table.deepcopy(qs)
-					table.insert(qs, tag)
+			-- Add tag to right accent qualifiers if last one
+			local aas = pronun.aa
+			if j == #expressed_style.pronun and tag then
+				if aas then
+					aas = m_table.deepCopy(aas)
+					table.insert(aas, tag)
 				else
-					qs = {tag}
+					aas = {tag}
 				end
 			end
 
@@ -1054,8 +1121,8 @@ local function generate_pronun(args)
 
 			local last_pronun = #pronunciations
 
-			if qs then
-				pronunciations[first_pronun].q = qs
+			if pronun.q then
+				pronunciations[first_pronun].q = pronun.q
 			end
 			if pronun.a then
 				pronunciations[first_pronun].a = pronun.a
@@ -1067,20 +1134,19 @@ local function generate_pronun(args)
 			if pronun.qq then
 				pronunciations[last_pronun].qq = pronun.qq
 			end
-			if pronun.aa then
-				pronunciations[last_pronun].aa = pronun.aa
+			if aas then
+				pronunciations[last_pronun].aa = aas
 			end
-			if qs or pronun.qq or pronun.a or pronun.aa then
-				-- Note: This inserts the actual formatted qualifier text, including HTML and such, but the later call
+			if pronun.q or pronun.qq or pronun.a or aas then
+				-- Note: This inserts the actual formatted decoration text, including HTML and such, but the later call
 				-- to textual_len() removes all HTML and reduces links.
-				ins(require(pron_qualifier_module).format_qualifiers {
+				ins(require(decorations_module).format_decorations {
 					lang = lang,
 					text = "",
-					-- need to copy as formatting accent qualifiers destructively modifies the lists
-					q = m_table.shallowcopy(qs),
-					qq = m_table.shallowcopy(pronun.qq),
-					a = m_table.shallowcopy(pronun.a),
-					aa = m_table.shallowcopy(pronun.aa),
+					q = pronun.q,
+					qq = pronun.qq,
+					a = pronun.a,
+					aa = aas,
 				})
 			end
 
@@ -1153,7 +1219,7 @@ function export.show(frame)
 	}
 	local parargs = frame:getParent().args
 	local args = require(parameters_module).process(parargs, params)
-	local text = args[1] or mw.title.getCurrentTitle().text
+	local text = args[1] or mw.loadData("Module:headword/data").pagename
 	args.terms = {{term = text}}
 	local ret = generate_pronun(args)
 	return ret.text
@@ -1317,7 +1383,10 @@ local function dodialect_specified_rhymes(rhymes, hyphs, parsed_respellings, rhy
 		table.insert(rhyme_ret.pronun[dialect], {
 			rhyme = rhyme.rhyme,
 			num_syl = num_syl,
-			qualifiers = rhyme.qualifiers,
+			q = rhyme.q,
+			qq = rhyme.qq,
+			a = rhyme.a,
+			aa = rhyme.aa,
 			differences = construct_default_differences(dialect),
 		})
 	end
@@ -1396,7 +1465,7 @@ end
 
 
 local function parse_hyph(arg, parse_err)
-	-- None other than qualifiers
+	-- None other than decorations
 	local param_mods = {}
 
 	return parse_pron_modifier(arg, parse_err, generate_hyph_obj, param_mods)
@@ -1645,7 +1714,7 @@ function export.show_pr(frame)
 			-- generate a yeismo-specific rhyme, and 'distincion-yeismo' is the representative dialect for yeismo in the
 			-- situation where distincion and seseo do not have distinct results (based on the following line in
 			-- express_all_styles()):
-			--   express_style(false, "most of Spain and Latin America", "distincion-yeismo", "distincion-seseo-yeismo")
+			--   express_style(false, "<<Spain>>, most of <<Latin America>>, <<Equatorial Guinea>>", "distincion-yeismo", "distincion-seseo-yeismo")
 			-- In this case we need to generate the missing overall pronunciation ourselves since we need it to generate
 			-- the dialect-specific rhyme pronunciation.
 			if not parsed.pronun.pronun[dialect] then
@@ -1681,10 +1750,16 @@ function export.show_pr(frame)
 							end
 							if rhyme:find("ʎ") then
 								rhyme_diffs.lleismo_different = true
+								if rhyme:find("ɟ") then
+									rhyme_diffs.need_quito = true
+								end
 							end
 							if rfind(rhyme, "[ʎɟ]") then
 								rhyme_diffs.sheismo_different = true
 								rhyme_diffs.need_rioplat = true
+								if rfind(rhyme, V .. "[ʎɟ]" .. V) then
+									rhyme_diffs.need_yucatan = true
+								end
 							end
 						end
 						table.insert(rhyme_ret.pronun[dialect], {
@@ -1774,7 +1849,7 @@ function export.show_pr(frame)
 			local data = {
 				lang = lang,
 				rhymes = rhymes,
-				qualifiers = tag and {tag} or nil,
+				aa = tag and {tag} or nil,
 				force_cat = force_cat,
 			}
 			local bullet = string.rep("*", num_bullets) .. " "
@@ -1785,8 +1860,17 @@ function export.show_pr(frame)
 				if j > 1 then
 					table.insert(formatted_for_len_parts, ", ")
 				end
-				if pronun.qualifiers then
-					table.insert(formatted_for_len_parts, "(" .. table.concat(pronun.qualifiers, ", ") .. ") ")
+				if pronun.q or pronun.qq or pronun.a or pronun.aa then
+					-- Note: This inserts the actual formatted decoration text, including HTML and such, but the later call
+					-- to textual_len() removes all HTML and reduces links.
+					table.insert(formatted_for_len_parts, require(decorations_module).format_decorations {
+						lang = lang,
+						text = "",
+						q = pronun.q,
+						qq = pronun.qq,
+						a = pronun.a,
+						aa = pronun.aa,
+					})
 				end
 				table.insert(formatted_for_len_parts, "-" .. pronun.rhyme)
 			end
@@ -1842,7 +1926,7 @@ function export.show_pr(frame)
 	end
 
 	local textparts = {}
-	local min_num_bullets = 9999
+	local min_num_bullets = math.huge
 	for j, parsed in ipairs(parsed_respellings) do
 		if parsed.bullets < min_num_bullets then
 			min_num_bullets = parsed.bullets
