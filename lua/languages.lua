@@ -59,21 +59,21 @@ Textual strings belonging to a given language come in several different ''text v
   bad-character replacements for certain languages, like replacing `l` or `1` to [[palochka]] in some languages written
   in Cyrillic. (FIXME: This currently goes under the name ''display text'' but that will be repurposed below. Also,
   [[User:Surjection]] suggests renaming this to ''normalized input text'', but "normalized" is used in a different sense
-  in [[Module:usex]].)
+  in [[Module:uxquote]].)
 # The ''display text'' is the text in the form as it will be displayed to the user. This is what appears in headwords,
-  in usexes, in displayed internal links, etc. This can include accent marks that are removed to form the stripped
-  display text (see below), as well as embedded bracketed links that are variously processed further. The display text
-  is generated from the corrected input text by applying language-specific transformations; for most languages, there
-  will be no such transformations. The general reason for having a difference between input and display text is to allow
-  for extra information in the input text that is not displayed to the user but is sent to the transliteration module.
-  Note that having different display and input text is only supported currently through special-casing but will be
-  generalized. Examples of transformations are: (1) Removing the {{cd|^}} that is used in certain East Asian (and
-  possibly other unicameral) languages to indicate capitalization of the transliteration (which is currently
-  special-cased); (2) for Korean, removing or otherwise processing hyphens (which is currently special-cased); (3) for
-  Arabic, removing a ''sukūn'' diacritic placed over a ''tāʔ marbūṭa'' (like this: ةْ) to indicate that the
-  ''tāʔ marbūṭa'' is pronounced and transliterated as /t/ instead of being silent [NOTE, NOT IMPLEMENTED YET]; (4) for
-  Thai and Khmer, converting space-separated words to bracketed words and resolving respelling substitutions such as
-  `[กรีน/กฺรีน]`, which indicate how to transliterate given words [NOTE, NOT IMPLEMENTED YET except in language-specific
+  in usexes and quotes, in displayed internal links, etc. This can include accent marks that are removed to form the
+  stripped display text (see below), as well as embedded bracketed links that are variously processed further. The
+  display text is generated from the corrected input text by applying language-specific transformations; for most
+  languages, there will be no such transformations. The general reason for having a difference between input and display
+  text is to allow for extra information in the input text that is not displayed to the user but is sent to the
+  transliteration module. Note that having different display and input text is only supported currently through
+  special-casing but will be generalized. Examples of transformations are: (1) Removing the {{cd|^}} that is used in
+  certain East Asian (and possibly other unicameral) languages to indicate capitalization of the transliteration (which
+  is currently special-cased); (2) for Korean, removing or otherwise processing hyphens (which is currently
+  special-cased); (3) for Arabic, removing a ''sukūn'' diacritic placed over a ''tāʔ marbūṭa'' (like this: ةْ) to indicate
+  that the ''tāʔ marbūṭa'' is pronounced and transliterated as /t/ instead of being silent [NOTE, NOT IMPLEMENTED YET];
+  (4) for Thai and Khmer, converting space-separated words to bracketed words and resolving respelling substitutions such
+  as `[กรีน/กฺรีน]`, which indicate how to transliterate given words [NOTE, NOT IMPLEMENTED YET except in language-specific
   templates like {{tl|th-usex}}].
 ## The ''right-resolved display text'' is the result of removing brackets around one-part embedded links and resolving
    two-part embedded links into their right-hand components (i.e. converting two-part links into the displayed form).
@@ -114,8 +114,8 @@ Textual strings belonging to a given language come in several different ''text v
   transformations and then uppercasing the result. If the sort base is supplied and is generated from input text, it
   needs to be converted to display text, have embedded links removed through right-resolution and have
   diacritic-stripping applied.
-# There are other text variants that occur in usexes (specifically, there are normalized variants of several of the
-  above text variants), but we can skip them for now.
+# There are other text variants that occur in usexes and quotes (specifically, there are normalized variants of several
+  of the above text variants), but we can skip them for now.
 
 The following methods exist on {Language} objects to convert between different text variants:
 # {correctInputText} (currently called {makeDisplayText}): This converts input text to corrected input text.
@@ -370,7 +370,8 @@ end
 
 -- Convert risky characters to HTML entities, which minimizes interference once returned (e.g. for "sms:a", "<!-- -->" etc.).
 local function escape_risky_characters(text)
-	-- Spacing characters in isolation generally need to be escaped in order to be properly processed by the MediaWiki software.
+	-- Spacing characters in isolation generally need to be escaped in order to be properly processed by the MediaWiki
+	-- software.
 	if umatch(text, "^%s*$") then
 		return encode_entities(text, text)
 	end
@@ -379,13 +380,16 @@ end
 
 -- Temporarily convert various formatting characters to PUA to prevent them from being disrupted by the substitution process.
 local function doTempSubstitutions(text, subbedChars, keepCarets, noTrim)
-	-- Clone so that we don't insert any extra patterns into the table in package.loaded. For some reason, using require seems to keep memory use down; probably because the table is always cloned.
+	-- Clone so that we don't insert any extra patterns into the table in package.loaded. For some reason, using require
+	-- seems to keep memory use down; probably because the table is always cloned.
 	local patterns = shallow_copy(require(languages_data_patterns_module))
 	if keepCarets then
 		insert(patterns, "((\\+)%^)")
 		insert(patterns, "((%^))")
 	end
-	-- Ensure any whitespace at the beginning and end is temp substituted, to prevent it from being accidentally trimmed. We only want to trim any final spaces added during the substitution process (e.g. by a module), which means we only do this during the first round of temp substitutions.
+	-- Ensure any whitespace at the beginning and end is temp substituted, to prevent it from being accidentally
+	-- trimmed. We only want to trim any final spaces added during the substitution process (e.g. by a module), which
+	-- means we only do this during the first round of temp substitutions.
 	if not noTrim then
 		insert(patterns, "^([\128-\191\244]*(%s+))")
 		insert(patterns, "((%s+)[\128-\191\244]*)$")
@@ -394,7 +398,8 @@ local function doTempSubstitutions(text, subbedChars, keepCarets, noTrim)
 	text = gsub(text, "%f[%[]%[%[", "\1"):gsub("%f[%]]%]%]", "\2")
 	local i = #subbedChars
 	for _, pattern in ipairs(patterns) do
-		-- Patterns ending in \0 stand are for things like "[[" or "]]"), so the inserted PUA are treated as breaks between terms by modules that scrape info from pages.
+		-- Patterns ending in \0 stand are for things like "[[" or "]]"), so the inserted PUA are treated as breaks
+		-- between terms by modules that scrape info from pages.
 		local term_divider
 		pattern = gsub(pattern, "%z$", function(divider)
 			term_divider = divider == "\0"
@@ -432,8 +437,9 @@ local function undoTempSubstitutions(text, subbedChars)
 	return text
 end
 
--- Check if the raw text is an unsupported title, and if so return that. Otherwise, remove HTML entities. We do the pre-conversion to avoid loading the unsupported title list unnecessarily.
-local function checkNoEntities(self, text)
+-- Check if the raw text is an unsupported title, and if so return that. Otherwise, remove HTML entities. We do the
+-- pre-conversion to avoid loading the unsupported title list unnecessarily.
+local function checkNoEntities(text)
 	local textNoEnc = decode_entities(text)
 	if textNoEnc ~= text and load_data(links_data_module).unsupported_titles[text] then
 		return text
@@ -455,11 +461,13 @@ local function normalize(text, sc)
 	return sc:toFixedNFD(text)
 end
 
--- Subfunction of iterateSectionSubstitutions(). Process an individual chunk of text according to the specifications in
--- `substitution_data`. The input parameters are all as in the documentation of iterateSectionSubstitutions() except for
--- `recursed`, which is set to true if we called ourselves recursively to process a script-specific setting or
--- script-wide fallback. Returns two values: the processed text and the actual substitution data used to do the
--- substitutions (same as the `actual_substitution_data` return value to iterateSectionSubstitutions()).
+--[=[
+Subfunction of iterateSectionSubstitutions(). Process an individual chunk of text according to the specifications in
+`substitution_data`. The input parameters are all as in the documentation of iterateSectionSubstitutions() except for
+`recursed`, which is set to true if we called ourselves recursively to process a script-specific setting or
+script-wide fallback. Returns two values: the processed text and the actual substitution data used to do the
+substitutions (same as the `actual_substitution_data` return value to iterateSectionSubstitutions()).
+]=]
 local function doSubstitutions(self, text, sc, substitution_data, data_field, function_name, recursed)
 	-- BE CAREFUL in this function because the value at any level can be `false`, which causes no processing to be done
 	-- and blocks any further fallback processing.
@@ -577,34 +585,36 @@ local function doSubstitutions(self, text, sc, substitution_data, data_field, fu
 	return sc:toFixedNFC(sc:fixDiscouragedSequences(text)), actual_substitution_data
 end
 
--- Split the text into sections, based on the presence of temporarily substituted formatting characters, then iterate
--- over each section to apply substitutions (e.g. transliteration or diacritic stripping). This avoids putting PUA
--- characters through language-specific modules, which may be unequipped for them. This function is passed the following
--- values:
--- * `self` (the Language object);
--- * `text` (the text to process);
--- * `sc` (the script of the text, which must be specified; callers should call checkScript() as needed to autodetect the
---   script of the text if not given explicitly by the user);
--- * `subbedChars` (an array of the same length as the text, indicating which characters have been substituted and by
---   what, or {nil} if no substitutions are to happen);
--- * `keepCarets` (DOCUMENT ME);
--- * `substitution_data` (the data indicating which substitutions to apply, taken directly from `data_field` in the
---   language's data structure in a submodule of [[Module:languages/data]]);
--- * `data_field` (the data field from which `substitution_data` was fetched, such as "sort_key" or "strip_diacritics");
--- * `function_name` (the name of the function to call to do the substitution, in case `substitution_data` specifies a
---   module to do the substitution);
--- * `notrim` (don't trim whitespace at the edges of `text`; set when computing the sort key, because whitespace at the
---   beginning of a sort key is significant and causes the resulting page to be sorted at the beginning of the category
---   it's in).
--- Returns three values:
--- (1) the processed text;
--- (2) the value of `subbedChars` that was passed in, possibly modified with additional character substitutions; will be
---     {nil} if {nil} was passed in;
--- (3) the actual substitution data that was used to apply substitutions to `text`; this may be different from the value
---     of `substitution_data` passed in if that value recursively specified script-specific substitutions or if no
---     substitution data could be found in the language-specific data (e.g. {nil} was passed in or a structure was passed
---     in that had no setting for the script given in `sc`), but a script-wide fallback value was set; currently it is
---     only used by makeSortKey().
+--[=[
+Split the text into sections, based on the presence of temporarily substituted formatting characters, then iterate over
+each section to apply substitutions (e.g. transliteration or diacritic stripping). This avoids putting PUA (Private Use
+Area) characters through language-specific modules, which may be unequipped for them. This function is passed the
+following values:
+* `self` (the Language object);
+* `text` (the text to process);
+* `sc` (the script of the text, which must be specified; callers should call checkScript() as needed to autodetect the
+  script of the text if not given explicitly by the user);
+* `subbedChars` (an array of the same length as the text, indicating which characters have been substituted and by
+  what, or {nil} if no substitutions are to happen);
+* `keepCarets` (DOCUMENT ME);
+* `substitution_data` (the data indicating which substitutions to apply, taken directly from `data_field` in the
+  language's data structure in a submodule of [[Module:languages/data]]);
+* `data_field` (the field from which `substitution_data` was fetched, such as {"sort_key"} or {"strip_diacritics"});
+* `function_name` (the name of the function to call to do the substitution, in case `substitution_data` specifies a
+  module to do the substitution);
+* `notrim` (don't trim whitespace at the edges of `text`; set when computing the sort key, because whitespace at the
+  beginning of a sort key is significant and causes the resulting page to be sorted at the beginning of the category
+  it's in).
+Return three values:
+# the processed text;
+# the value of `subbedChars` that was passed in, possibly modified with additional character substitutions; will be
+  {nil} if {nil} was passed in;
+# the actual substitution data that was used to apply substitutions to `text`; this may be different from the value
+  of `substitution_data` passed in if that value recursively specified script-specific substitutions or if no
+  substitution data could be found in the language-specific data (e.g. {nil} was passed in or a structure was passed
+  in that had no setting for the script given in `sc`), but a script-wide fallback value was set; currently it is
+  only used by {makeSortKey()}.
+]=]
 local function iterateSectionSubstitutions(self, text, sc, subbedChars, keepCarets, substitution_data, data_field,
 	function_name, notrim)
 	local sections
@@ -666,23 +676,42 @@ local function processCarets(text, pattern, repl)
 		:gsub("\4", "^"))
 end
 
+local function hasUnescapedCarets(text)
+	return processCarets(text, "%^", "\1"):find("\1", 1, true) ~= nil
+end
+
+local function assertCaretCapitalizationAllowed(text, sc)
+	if sc:forbidsCaretCapitalization() and hasUnescapedCarets(text) then
+		error(("Caret (^) cannot be used to capitalize transliterations for the %s script "
+			.. "(see caret_capitalization in [[Module:scripts/data]]).")
+			:format(sc:getCanonicalName()), 2)
+	end
+end
+
 -- Remove carets if they are used to capitalize parts of transliterations (unless they have been escaped).
 local function removeCarets(text, sc)
-	if not sc:hasCapitalization() and sc:isTransliterated() and text:find("^", 1, true) then
-		return processCarets(text)
-	else
-		return text
+	if text:find("^", 1, true) then
+		assertCaretCapitalizationAllowed(text, sc)
+		if sc:hasCaretCapitalization() then
+			return processCarets(text)
+		end
 	end
+	return text
 end
 
 local Language = {}
 
---[==[Returns the language code of the language. Example: {{code|lua|"fr"}} for French.]==]
+--[==[
+Return the language code of the language. Example: {fr"} for French.
+]==]
 function Language:getCode()
 	return self._code
 end
 
---[==[Returns the canonical name of the language. This is the name used to represent that language on Wiktionary, and is guaranteed to be unique to that language alone. Example: {{code|lua|"French"}} for French.]==]
+--[==[
+Return the canonical name of the language. This is the name used to represent that language on Wiktionary, and is
+guaranteed to be unique to that language alone. Example: {"French"} for French.
+]==]
 function Language:getCanonicalName()
 	local name = self._name
 	if name == nil then
@@ -696,7 +725,7 @@ end
 Return the display form of the language. The display form of a language, family or script is the form it takes when
 appearing as the <code><var>source</var></code> in categories such as <code>English terms derived from
 <var>source</var></code> or <code>English given names from <var>source</var></code>, and is also the displayed text
-in {makeCategoryLink()} links. For full and etymology-only languages, this is the same as the canonical name, but
+in `##makeCategoryLink()` links. For full and etymology-only languages, this is the same as the canonical name, but
 for families, it reads <code>"<var>name</var> languages"</code> (e.g. {"Indo-Iranian languages"}), and for scripts,
 it reads <code>"<var>name</var> script"</code> (e.g. {"Arabic script"}).
 ]==]
@@ -718,7 +747,9 @@ function Language:getDisplayForm()
 	return form
 end
 
---[==[Returns the value which should be used in the HTML lang= attribute for tagged text in the language.]==]
+--[==[
+Return the value which should be used in the HTML `lang=` attribute for tagged text in the language.
+]==]
 function Language:getHTMLAttribute(sc, region)
 	local code = self._code
 	if not find(code, "-", 1, true) then
@@ -733,68 +764,76 @@ function Language:getHTMLAttribute(sc, region)
 	return "mis-" .. sc:getCode() .. (region and "-" .. region or "")
 end
 
---[==[Returns a table of the aliases that the language is known by, excluding the canonical name. Aliases are synonyms for the language in question. The names are not guaranteed to be unique, in that sometimes more than one language is known by the same name. Example: {{code|lua|{"High German", "New High German", "Deutsch"} }} for [[:Category:German language|German]].]==]
+--[==[
+Return a list of the aliases that the language is known by, excluding the canonical name. Aliases are synonyms for the
+language in question. The names are not guaranteed to be unique, in that sometimes more than one language is known by
+the same name. Example: { {"High German", "New High German", "Deutsch"}} for {{lnl|de}}.
+]==]
 function Language:getAliases()
 	self:loadInExtraData()
 	return require(language_like_module).getAliases(self)
 end
 
 --[==[
-Return a table of the known subvarieties of a given language, excluding subvarieties that have been given
-explicit etymology-only language codes. The names are not guaranteed to be unique, in that sometimes a given name
-refers to a subvariety of more than one language. Example: {{code|lua|{"Southern Aymara", "Central Aymara"} }} for
-[[:Category:Aymara language|Aymara]]. Note that the returned value can have nested tables in it, when a subvariety
-goes by more than one name. Example: {{code|lua|{"North Azerbaijani", "South Azerbaijani", {"Afshar", "Afshari",
-"Afshar Azerbaijani", "Afchar"}, {"Qashqa'i", "Qashqai", "Kashkay"}, "Sonqor"} }} for
-[[:Category:Azerbaijani language|Azerbaijani]]. Here, for example, Afshar, Afshari, Afshar Azerbaijani and Afchar
-all refer to the same subvariety, whose preferred name is Afshar (the one listed first). To avoid a return value
-with nested tables in it, specify a non-{{code|lua|nil}} value for the <code>flatten</code> parameter; in that case,
-the return value would be {{code|lua|{"North Azerbaijani", "South Azerbaijani", "Afshar", "Afshari",
-"Afshar Azerbaijani", "Afchar", "Qashqa'i", "Qashqai", "Kashkay", "Sonqor"} }}.
+Return a list of the known subvarieties of a given language, excluding subvarieties that have been given explicit
+etymology-only language codes. The names are not guaranteed to be unique, in that sometimes a given name refers to a
+subvariety of more than one language. Example: { {"Southern Aymara", "Central Aymara"}} for {{lnl|ay}}. Note that the
+returned value can have nested tables in it, when a subvariety goes by more than one name. Example:
+{ {"North Azerbaijani", "South Azerbaijani", {"Afshar", "Afshari", "Afshar Azerbaijani", "Afchar"}, {"Qashqa'i", "Qashqai", "Kashkay"}, "Sonqor"}}
+for {{lnl|az}}. Here, for example, Afshar, Afshari, Afshar Azerbaijani and Afchar all refer to the same subvariety,
+whose preferred name is Afshar (the one listed first). To avoid a return value with nested tables in it, specify a
+non-{nil} value for the `flatten` parameter; in that case, the return value would be
+{ {"North Azerbaijani", "South Azerbaijani", "Afshar", "Afshari", "Afshar Azerbaijani", "Afchar", "Qashqa'i", "Qashqai", "Kashkay", "Sonqor"}}.
 ]==]
 function Language:getVarieties(flatten)
 	self:loadInExtraData()
 	return require(language_like_module).getVarieties(self, flatten)
 end
 
---[==[Returns a table of the "other names" that the language is known by, which are listed in the <code>otherNames</code> field. It should be noted that the <code>otherNames</code> field itself is deprecated, and entries listed there should eventually be moved to either <code>aliases</code> or <code>varieties</code>.]==]
-function Language:getOtherNames() -- To be eventually removed, once there are no more uses of the `otherNames` field.
+--[==[
+Return a table of the "other names" that the language is known by, which are listed in the `other_names` field in the
+language's extra-data module. It should be noted that the `other_names` field itself is deprecated, and entries listed
+there should eventually be moved to either `aliases` or `varieties`, or removed if they refer to larger entities which
+the language in question is actually a part of.
+]==]
+function Language:getOtherNames() -- To be eventually removed, once there are no more uses of the `other_names` field.
 	self:loadInExtraData()
 	return require(language_like_module).getOtherNames(self)
 end
 
 --[==[
-Return a combined table of the canonical name, aliases, varieties and other names of a given language.]==]
+Return a combined table of the canonical name, aliases, varieties and other names of a given language.
+]==]
 function Language:getAllNames()
 	self:loadInExtraData()
 	return require(language_like_module).getAllNames(self)
 end
 
---[==[Returns a table of types as a lookup table (with the types as keys).
-
-The possible types are
+--[==[
+Return a table of types as a set (with the types as keys). The possible types are
 * {language}: This is a language, either full or etymology-only.
 * {full}: This is a "full" (not etymology-only) language, i.e. the union of {regular}, {reconstructed} and
-		{appendix-constructed}. Note that the types {full} and {etymology-only} also exist for families, so if you
-		want to check specifically for a full language and you have an object that might be a family, you should
-		use {{lua|hasType("language", "full")}} and not simply {{lua|hasType("full")}}.
-* {etymology-only}: This is an etymology-only (not full) language, whose parent is another etymology-only
-					language or a full language. Note that the types {full} and {etymology-only} also exist for
-					families, so if you want to check specifically for an etymology-only language and you have an
-					object that might be a family, you should use {{lua|hasType("language", "etymology-only")}}
-					and not simply {{lua|hasType("etymology-only")}}.
-* {regular}: This indicates a full language that is attested according to [[WT:CFI]] and therefore permitted
-			in the main namespace. There may also be reconstructed terms for the language, which are placed in
-			the {Reconstruction} namespace and must be prefixed with * to indicate a reconstruction. Most full
-			languages are natural (not constructed) languages, but a few constructed languages (e.g. Esperanto
-			and Volapük, among others) are also allowed in the mainspace and considered regular languages.
+	{appendix-constructed}. Note that the types {full} and {etymology-only} also exist for families, so if you want to
+	check specifically for a full language and you have an object that might be a family, you should use
+	{hasType("language", "full")} and not simply {hasType("full")}.
+* {etymology-only}: This is an etymology-only (not full) language, whose parent is another etymology-only language or a
+	full language. Note that the types {full} and {etymology-only} also exist for families, so if you want to check
+	specifically for an etymology-only language and you have an object that might be a family, you should use
+	{hasType("language", "etymology-only")} and not simply {hasType("etymology-only")}.
+* {regular}: This indicates a full language that is attested according to [[WT:CFI]] and therefore permitted in the main
+	namespace. There may also be reconstructed terms for the language, which are placed in the {Reconstruction}
+	namespace and must be prefixed with `*` to indicate a reconstruction. Most full languages are natural
+	(not constructed) languages, but a few constructed languages (e.g. Esperanto and Volapük, among others) are also
+	allowed in the mainspace and considered regular languages.
 * {reconstructed}: This language is not attested according to [[WT:CFI]], and therefore is allowed only in the
-				{Reconstruction} namespace. All terms in this language are reconstructed, and must be prefixed
-				with *. Languages such as Proto-Indo-European and Proto-Germanic are in this category.
+	{Reconstruction} namespace. All terms in this language are reconstructed, and must be prefixed with `*`. Languages
+	such as Proto-Indo-European and Proto-Germanic are in this category. '''Exception:''' Reconstructed languages can
+	have entries in the mainspace using the ''anti-asterisk'' feature. This requires that both the headword for the
+	mainspace term (as specified using {{para|head}}) and links to the term are prefixed with the anti-asterisk
+	indicator `!!`.
 * {appendix-constructed}: This language is attested but does not meet the additional requirements set out for
-						constructed languages ([[WT:CFI#Constructed languages]]). Its entries must therefore
-						be in the Appendix namespace, but they are not reconstructed and therefore should
-						not have * prefixed in links.
+	constructed languages ([[WT:CFI#Constructed languages]]). Its entries must therefore be in the Appendix namespace,
+	but they are not reconstructed and therefore should not have * prefixed in links.
 ]==]
 function Language:getTypes()
 	local types = self._types
@@ -813,14 +852,23 @@ function Language:getTypes()
 	return types
 end
 
---[==[Given a list of types as strings, returns true if the language has all of them.]==]
+--[==[
+Given a list of types as strings, return {true} if the language has all of them.
+]==]
 function Language:hasType(...)
 	Language.hasType = require(language_like_module).hasType
 	return self:hasType(...)
 end
 
---[==[Returns a table containing <code>WikimediaLanguage</code> objects (see [[Module:wikimedia languages]]), which represent languages and their codes as they are used in Wikimedia projects for interwiki linking and such. More than one object may be returned, as a single Wiktionary language may correspond to multiple Wikimedia languages. For example, Wiktionary's single code <code>sh</code> (Serbo-Croatian) maps to four Wikimedia codes: <code>sh</code> (Serbo-Croatian), <code>bs</code> (Bosnian), <code>hr</code> (Croatian) and <code>sr</code> (Serbian).
-The code for the Wikimedia language is retrieved from the <code>wikimedia_codes</code> property in the data modules. If that property is not present, the code of the current language is used. If none of the available codes is actually a valid Wikimedia code, an empty table is returned.]==]
+--[==[
+Return a list containing `WikimediaLanguage` objects (see [[Module:wikimedia languages]]), which represent languages
+and their codes as they are used in Wikimedia projects for interwiki linking and such. More than one object may be
+returned, as a single Wiktionary language may correspond to multiple Wikimedia languages. For example, Wiktionary's
+single code `sh` (Serbo-Croatian) maps to four Wikimedia codes: `sh` (Serbo-Croatian), `bs` (Bosnian), `hr` (Croatian)
+and `sr` (Serbian). The code for the Wikimedia language is retrieved from the `wikimedia_codes` property in the data
+modules. If that property is not present, the code of the current language is used. If none of the available codes is
+actually a valid Wikimedia code, an empty list is returned.
+]==]
 function Language:getWikimediaLanguages()
 	local wm_langs = self._wikimediaLanguageObjects
 	if wm_langs == nil then
@@ -857,16 +905,17 @@ function Language:getWikimediaLanguageCodes()
 end
 
 --[==[
-Returns the name of the Wikipedia article for the language. `project` specifies the language and project to retrieve
+Return the name of the Wikipedia article for the language. `project` specifies the language and project to retrieve
 the article from, defaulting to {"enwiki"} for the English Wikipedia. Normally if specified it should be the project
 code for a specific-language Wikipedia e.g. "zhwiki" for the Chinese Wikipedia, but it can be any project, including
 non-Wikipedia ones. If the project is the English Wikipedia and the property {wikipedia_article} is present in the data
 module it will be used first. In all other cases, a sitelink will be generated from {:getWikidataItem} (if set). The
 resulting value (or lack of value) is cached so that subsequent calls are fast. If no value could be determined, and
-`noCategoryFallback` is {false}, {:getCategoryName} is used as fallback; otherwise, {nil} is returned. Note that if
-`noCategoryFallback` is {nil} or omitted, it defaults to {false} if the project is the English Wikipedia, otherwise
-to {true}. In other words, under normal circumstances, if the English Wikipedia article couldn't be retrieved, the
-return value will fall back to a link to the language's category, but this won't normally happen for any other project.
+`noCategoryFallback` is {false}, `##Language:getCategoryName` is used as fallback; otherwise, {nil} is returned. Note
+that if `noCategoryFallback` is {nil} or omitted, it defaults to {false} if the project is the English Wikipedia,
+otherwise to {true}. In other words, under normal circumstances, if the English Wikipedia article couldn't be retrieved,
+the return value will fall back to a link to the language's category, but this won't normally happen for any other
+project.
 ]==]
 function Language:getWikipediaArticle(noCategoryFallback, project)
 	Language.getWikipediaArticle = require(language_like_module).getWikipediaArticle
@@ -877,19 +926,25 @@ function Language:makeWikipediaLink()
 	return make_link(self, "w:" .. self:getWikipediaArticle(), self:getCanonicalName())
 end
 
---[==[Returns the name of the Wikimedia Commons category page for the language.]==]
+--[==[
+Return the name of the Wikimedia Commons category page for the language.
+]==]
 function Language:getCommonsCategory()
 	Language.getCommonsCategory = require(language_like_module).getCommonsCategory
 	return self:getCommonsCategory()
 end
 
---[==[Returns the Wikidata item id for the language or <code>nil</code>. This corresponds to the the second field in the data modules.]==]
+--[==[
+Return the Wikidata item ID for the language or {nil}. This corresponds to the the second field in the data modules.
+]==]
 function Language:getWikidataItem()
 	Language.getWikidataItem = require(language_like_module).getWikidataItem
 	return self:getWikidataItem()
 end
 
---[==[Returns a table of <code>Script</code> objects for all scripts that the language is written in. See [[Module:scripts]].]==]
+--[==[
+Return a list of `Script` objects for all scripts that the language is written in. See [[Module:scripts]].
+]==]
 function Language:getScripts()
 	local scripts = self._scriptObjects
 	if scripts == nil then
@@ -907,7 +962,9 @@ function Language:getScripts()
 	return scripts
 end
 
---[==[Returns the table of script codes in the language's data file.]==]
+--[==[
+Return the list of script codes in the language's data file.
+]==]
 function Language:getScriptCodes()
 	local scripts = self._scriptCodes
 	if scripts == nil then
@@ -935,7 +992,10 @@ function Language:getScriptCodes()
 	return scripts
 end
 
---[==[Given some text, this function iterates through the scripts of a given language and tries to find the script that best matches the text. It returns a {{code|lua|Script}} object representing the script. If no match is found at all, it returns the {{code|lua|None}} script object.]==]
+--[==[
+Given some text, iterate through the scripts of a given language trying to find the script that best matches the text.
+Return a {Script} object representing the script. If no match is found at all, it returns the {None} script object.
+]==]
 function Language:findBestScript(text, forceDetect)
 	if not text or text == "" or text == "-" then
 		return get_script("None")
@@ -977,7 +1037,10 @@ function Language:findBestScript(text, forceDetect)
 	local bestcount, bestscript, length = 0
 	for i = 1, codes_len do
 		local sc = codes[i]
-		-- Special case for "Hants", which is a special code that represents whichever of "Hant" or "Hans" best matches, or "Hani" if they match equally. This avoids having to list all three. In addition, "Hants" will be treated as the best match if there is at least one matching character, under the assumption that a Han script is desirable in terms that contain a mix of Han and other scripts (not counting those which use Jpan or Kore).
+		-- Special case for "Hants", which is a special code that represents whichever of "Hant" or "Hans" best matches,
+		-- or "Hani" if they match equally. This avoids having to list all three. In addition, "Hants" will be treated
+		-- as the best match if there is at least one matching character, under the assumption that a Han script is
+		-- desirable in terms that contain a mix of Han and other scripts (not counting those which use Jpan or Kore).
 		if sc == "Hants" then
 			local Hani = get_script("Hani")
 			if not Hant_chars then
@@ -1030,7 +1093,9 @@ function Language:findBestScript(text, forceDetect)
 	return bestscript or get_script("None")
 end
 
---[==[Returns a <code>Family</code> object for the language family that the language belongs to. See [[Module:families]].]==]
+--[==[
+Return a `Family` object for the language family that the language belongs to. See [[Module:families]].
+]==]
 function Language:getFamily()
 	local family = self._familyObject
 	if family == nil then
@@ -1042,7 +1107,9 @@ function Language:getFamily()
 	return family or nil
 end
 
---[==[Returns the family code in the language's data file.]==]
+--[==[
+Return the family code in the language's data file.
+]==]
 function Language:getFamilyCode()
 	local family = self._familyCode
 	if family == nil then
@@ -1086,7 +1153,12 @@ do
 		end
 	end
 
-	--[==[Check whether the language belongs to `family` (which can be a family code or object). A list of objects can be given in place of `family`; in that case, return true if the language belongs to any of the specified families. Note that some languages (in particular, certain creoles) can have multiple immediate ancestors potentially belonging to different families; in that case, return true if the language belongs to any of the specified families.]==]
+	--[==[
+Check whether the language belongs to `family` (which can be a family code or object). A list of objects can be given in
+place of `family`; in that case, return true if the language belongs to any of the specified families. Note that some
+languages (in particular, certain creoles) can have multiple immediate ancestors potentially belonging to different
+families; in that case, return true if the language belongs to any of the specified families.
+]==]
 	function Language:inFamily(...)
 		if self:getFamilyCode() == nil then
 			return false
@@ -1142,6 +1214,28 @@ function Language:getParentChain()
 	return chain
 end
 
+--[==[
+Return a list of the pseudo-families (if any) that a language belongs to. The returned value is a list of Family
+objects. Pseudo-families are groupings of languages that are not clades but share some geographic, ethnic or other
+characteristic (e.g. [[:Category:Papuan languages]], [[:Category:Jewish languages]]).
+]==]
+function Language:getPseudoFamilies()
+	self:loadInExtraData()
+	return require(language_like_module).getPseudoFamilies(self)
+end
+
+--[==[
+Return a list of the pseudo-family codes (if any) that a language belongs to. The returned value is a list of strings
+(family codes). See `##Language:getPseudoFamilies`.
+]==]
+function Language:getPseudoFamilyCodes()
+	local codes = {}
+	for _, family in ipairs(self:getPseudoFamilies()) do
+		insert(codes, family:getCode())
+	end
+	return codes
+end
+
 do
 	local function check_lang(self, lang)
 		for _, parent in ipairs(self:getParentChain()) do
@@ -1157,8 +1251,8 @@ do
 end
 
 --[==[
-If the language is etymology-only, this iterates through parents until a full language or family is found, and the
-corresponding object is returned. If the language is a full language, then it simply returns itself.
+If the language is etymology-only, iterate through parents until a full language or family is found, and the
+corresponding object is returned. If the language is a full language, return that language.
 ]==]
 function Language:getFull()
 	local full = self._fullObject
@@ -1171,18 +1265,16 @@ function Language:getFull()
 end
 
 --[==[
-If the language is an etymology-only language, this iterates through parents until a full language or family is
-found, and the corresponding code is returned. If the language is a full language, then it simply returns the
-language code.
+If the language is an etymology-only language, iterate through parents until a full language or family is found, and
+the corresponding code is returned. If the language is a full language, return that language's code.
 ]==]
 function Language:getFullCode()
 	return self._fullCode or self._code
 end
 
 --[==[
-If the language is an etymology-only language, this iterates through parents until a full language or family is
-found, and the corresponding canonical name is returned. If the language is a full language, then it simply returns
-the canonical name of the language.
+If the language is an etymology-only language, iterate through parents until a full language or family is found, and the
+corresponding canonical name is returned. If the language is a full language, return that language's canonical name.
 ]==]
 function Language:getFullName()
 	local full = self._fullName
@@ -1193,7 +1285,10 @@ function Language:getFullName()
 	return full
 end
 
---[==[Returns a table of <code class="nf">Language</code> objects for all languages that this language is directly descended from. Generally this is only a single language, but creoles, pidgins and mixed languages can have multiple ancestors.]==]
+--[==[
+Return a list of {Language} objects for all languages that this language is directly descended from. Generally this is
+only a single language, but creoles, pidgins and mixed languages can have multiple ancestors.
+]==]
 function Language:getAncestors()
 	local ancestors = self._ancestorObjects
 	if ancestors == nil then
@@ -1229,8 +1324,10 @@ function Language:getAncestors()
 end
 
 do
-	-- Avoid a language being its own ancestor via class inheritance. We only need to check for this if the language has inherited an ancestor table from its parent, because we never want to drop ancestors that have been explicitly set in the data.
-	-- Recursively iterate over ancestors until we either find self or run out. If self is found, return true.
+	-- Avoid a language being its own ancestor via class inheritance. We only need to check for this if the language has
+	-- inherited an ancestor table from its parent, because we never want to drop ancestors that have been explicitly
+	-- set in the data. Recursively iterate over ancestors until we either find self or run out. If self is found,
+	-- return true.
 	local function check_ancestor(self, lang)
 		local codes = lang:getAncestorCodes()
 		if not codes then
@@ -1248,7 +1345,10 @@ do
 		end
 	end
 
-	--[==[Returns a table of <code class="nf">Language</code> codes for all languages that this language is directly descended from. Generally this is only a single language, but creoles, pidgins and mixed languages can have multiple ancestors.]==]
+	--[==[
+Return a list of `Language` codes for all languages that this language is directly descended from. Generally this is
+only a single language, but creoles, pidgins and mixed languages can have multiple ancestors.
+]==]
 	function Language:getAncestorCodes()
 		if self._ancestorCodes then
 			return self._ancestorCodes
@@ -1266,9 +1366,8 @@ do
 		if #codes == 0 or self:getData(false, "raw").ancestors ~= nil then
 			return codes
 		end
-		local i, code = 1
+		local i = 1
 		while i <= #codes do
-			code = codes[i]
 			if check_ancestor(self, self) then
 				remove(codes, i)
 			else
@@ -1279,20 +1378,33 @@ do
 	end
 end
 
---[==[Given a list of language objects or codes, returns true if at least one of them is an ancestor. This includes any etymology-only children of that ancestor. If the language's ancestor(s) are etymology-only languages, it will also return true for those language parent(s) (e.g. if Vulgar Latin is the ancestor, it will also return true for its parent, Latin). However, a parent is excluded from this if the ancestor is also ancestral to that parent (e.g. if Classical Persian is the ancestor, Persian would return false, because Classical Persian is also ancestral to Persian).]==]
+--[==[
+Given a list of language objects or codes, return true if at least one of them is an ancestor. This includes any
+etymology-only children of that ancestor. If the language's ancestor(s) are etymology-only languages, it will also
+return true for those language parent(s) (e.g. if Vulgar Latin is the ancestor, it will also return true for its parent,
+Latin). However, a parent is excluded from this if the ancestor is also ancestral to that parent (e.g. if Classical
+Persian is the ancestor, Persian would return {false}, because Classical Persian is also ancestral to Persian).
+]==]
 function Language:hasAncestor(...)
 	local function iterateOverAncestorTree(node, func, parent_check)
 		local ancestors = node:getAncestors()
 		local ancestorsParents = {}
 		for _, ancestor in ipairs(ancestors) do
-			-- When checking the parents of the other language, and the ancestor is also a parent, skip to the next ancestor, so that we exclude any etymology-only children of that parent that are not directly related (see below).
+			-- When checking the parents of the other language, and the ancestor is also a parent, skip to the next
+			-- ancestor, so that we exclude any etymology-only children of that parent that are not directly related
+			-- (see below).
 			local ret = (parent_check or not node:hasParent(ancestor)) and
 				func(ancestor) or iterateOverAncestorTree(ancestor, func, parent_check)
 			if ret then
 				return ret
 			end
 		end
-		-- Check the parents of any ancestors. We don't do this if checking the parents of the other language, so that we exclude any etymology-only children of those parents that are not directly related (e.g. if the ancestor is Vulgar Latin and we are checking New Latin, we want it to return false because they are on different ancestral branches. As such, if we're already checking the parent of New Latin (Latin) we don't want to compare it to the parent of the ancestor (Latin), as this would be a false positive; it should be one or the other).
+		-- Check the parents of any ancestors. We don't do this if checking the parents of the other language, so that
+		-- we exclude any etymology-only children of those parents that are not directly related (e.g. if the ancestor
+		-- is Vulgar Latin and we are checking New Latin, we want it to return false because they are on different
+		-- ancestral branches. As such, if we're already checking the parent of New Latin (Latin) we don't want to
+		-- compare it to the parent of the ancestor (Latin), as this would be a false positive; it should be one or the
+		-- other).
 		if not parent_check then
 			return nil
 		end
@@ -1398,6 +1510,9 @@ local function fetch_descendants(self, fmt)
 	} do
 		for code in pairs(data) do
 			local lang = get_by_code(code, nil, true, true)
+			if not lang then
+				error(("Internal error: code '%s' can't be fetched"):format(code))
+			end
 			-- Test for a descendant. Earlier tests weed out most candidates, while the more intensive tests are only used sparingly.
 			if (
 				code ~= self._code and -- Not self.
@@ -1526,7 +1641,12 @@ function Language:hasChild(...)
 	return self:hasChild(select(2, ...))
 end
 
---[==[Returns the name of the main category of that language. Example: {{code|lua|"French language"}} for French, whose category is at [[:Category:French language]]. Unless optional argument <code>nocap</code> is given, the language name at the beginning of the returned value will be capitalized. This capitalization is correct for category names, but not if the language name is lowercase and the returned value of this function is used in the middle of a sentence.]==]
+--[==[
+Return the name of the main category of that language. Example: {French language"} for French, whose category is at
+[[:Category:French language]]. Unless optional argument `nocap` is given, the language name at the beginning of the
+returned value will be capitalized. This capitalization is correct for category names, but not if the language name is
+lowercase and the returned value of this function is used in the middle of a sentence.
+]==]
 function Language:getCategoryName(nocap)
 	local name = self._categoryName
 	if name == nil then
@@ -1550,13 +1670,15 @@ function Language:getCategoryName(nocap)
 	return mw.getContentLanguage():ucfirst(name)
 end
 
---[==[Creates a link to the category; the link text is the canonical name.]==]
+--[==[
+Create a link to the category; the link text is the canonical name.
+]==]
 function Language:makeCategoryLink()
 	return make_link(self, ":Category:" .. self:getCategoryName(), self:getDisplayForm())
 end
 
 function Language:getStandardCharacters(sc)
-	local standard_chars = self._data.standardChars
+	local standard_chars = self._data.standard_chars
 	if type(standard_chars) ~= "table" then
 		return standard_chars
 	elseif sc and type(sc) ~= "string" then
@@ -1592,6 +1714,7 @@ function Language:stripDiacritics(text, sc)
 	text = normalize(text, sc)
 	-- FIXME, rename makeEntryName to stripDiacritics and get rid of second and third return values
 	-- everywhere
+	local _
 	text, _, _ = iterateSectionSubstitutions(self, text, sc, nil, nil,
 		self._data.strip_diacritics or self._data.entry_name, "strip_diacritics", "stripDiacritics")
 
@@ -1712,30 +1835,38 @@ end
 --[==[
 Strip the diacritics from a display pagename and convert the resulting logical pagename into a physical pagename.
 This allows you, for example, to retrieve the contents of the page or check its existence. WARNING: This is deprecated
-and will be going away. It is a simple composition of `self:stripDiacritics` and `self:logicalToPhysical`; most callers
-only want the former, and if you need both, call them both yourself.
+and will be going away. It is a simple composition of `##Language:stripDiacritics` and `##Language:logicalToPhysical`;
+most callers only want the former, and if you need both, call them both yourself.
 
-`text` and `sc` are as in `self:stripDiacritics`, and `is_reconstructed_or_appendix` is as in `self:logicalToPhysical`.
+`text` and `sc` are as in `##Language:stripDiacritics`, and `is_reconstructed_or_appendix` is as in
+`##Language:logicalToPhysical`.
 ]==]
 function Language:makeEntryName(text, sc, is_reconstructed_or_appendix)
+	track("makeEntryName called")
 	return self:logicalToPhysical(self:stripDiacritics(text, sc), is_reconstructed_or_appendix)
 end
 
-
---[==[Generates alternative forms using a specified method, and returns them as a table. If no method is specified, returns a table containing only the input term.]==]
-function Language:generateForms(text, sc)
-	local generate_forms = self._data.generate_forms
-	if generate_forms == nil then
+--[==[
+Generate term alternants (e.g. simplified versions of traditional Chinese terms) using a language-specific method, and
+return them as a table. If the language provides no method for generating alternants, return a table containing only the
+input term.
+]==]
+function Language:generateAlternants(text, sc)
+	local generate_alternants = self._data.generate_alternants
+	if generate_alternants == nil then
 		return {text}
 	end
 	sc = checkScript(text, self, sc)
-	return require("Module:" .. self._data.generate_forms).generateForms(text, self, sc)
+	return require("Module:" .. generate_alternants).generateAlternants(text, self, sc)
 end
 
---[==[Creates a sort key for the given stripped text, following the rules appropriate for the language. This removes
+--[==[
+Create a sort key for the given stripped text, following the rules appropriate for the language. This removes
 diacritical marks from the stripped text if they are not considered significant for sorting, and may perform some other
-changes. Any initial hyphen is also removed, and anything in parentheses is removed as well.
-The <code>sort_key</code> setting for each language in the data modules defines the replacements made by this function, or it gives the name of the module that takes the stripped text and returns a sortkey.]==]
+changes. Any initial hyphen is also removed, and anything in parentheses is removed as well. The `sort_key` setting for
+each language in the data modules defines the replacements made by this function, or it gives the name of the module
+that takes the stripped text and returns a sortkey.
+]==]
 function Language:makeSortKey(text, sc)
 	if (not text) or text == "" then
 		return text
@@ -1743,14 +1874,14 @@ function Language:makeSortKey(text, sc)
 	if match(text, "<[^<>]+>") then
 		track("track HTML tag")
 	end
-	-- Remove directional characters, bold, italics, soft hyphens, strip markers and HTML tags.
+	-- Remove directionality/control characters, bold, italics, soft hyphens, strip markers and HTML tags.
 	-- FIXME: Partly duplicated with remove_formatting() in [[Module:links]].
-	text = ugsub(text, "[\194\173\226\128\170-\226\128\174\226\129\166-\226\129\169]", "")
+	text = ugsub(text, "[\194\173\216\156\226\128\142\226\128\143\226\128\170-\226\128\174\226\129\166-\226\129\175]", "")
 	text = text:gsub("('*)'''(.-'*)'''", "%1%2"):gsub("('*)''(.-'*)''", "%1%2")
 	text = gsub(unstrip(text), "<[^<>]+>", "")
 
 	text = decode_uri(text, "PATH")
-	text = checkNoEntities(self, text)
+	text = checkNoEntities(text)
 
 	-- Remove initial hyphens and * unless the term only consists of spacing + punctuation characters.
 	text = ugsub(text, "^([􀀀-􏿽]*)[-־ـ᠊*]+([􀀀-􏿽]*)(.*[^%s%p].*)", "%1%2%3")
@@ -1778,10 +1909,10 @@ function Language:makeSortKey(text, sc)
 		text = ulower(text)
 	end
 
-	local actual_substitution_data
+	local actual_substitution_data, _
 	-- Don't trim whitespace here because it's significant at the beginning of a sort key or sort base.
-	text, _, actual_substitution_data = iterateSectionSubstitutions(self, text, sc, nil, nil, self._data.sort_key,
-		"sort_key", "makeSortKey", "notrim")
+	text, _, actual_substitution_data = iterateSectionSubstitutions(self, text, sc, nil, nil,
+		self._data.sort_key, "sort_key", "makeSortKey", "notrim")
 
 	if not sc:sortByScraping() then
 		if self:hasDottedDotlessI() and not actual_substitution_data then
@@ -1798,13 +1929,15 @@ function Language:makeSortKey(text, sc)
 	return text
 end
 
---[==[Create the form used as as a basis for display text and transliteration. FIXME: Rename to correctInputText().]==]
+--[==[
+Create the form used as as a basis for display text and transliteration. FIXME: Rename to correctInputText().
+]==]
 local function processDisplayText(text, self, sc, keepCarets, keepPrefixes)
 	local subbedChars = {}
 	text, subbedChars = doTempSubstitutions(text, subbedChars, keepCarets)
 
 	text = decode_uri(text, "PATH")
-	text = checkNoEntities(self, text)
+	text = checkNoEntities(text)
 
 	sc = checkScript(text, self, sc)
 	text = normalize(text, sc)
@@ -1843,7 +1976,9 @@ local function processDisplayText(text, self, sc, keepCarets, keepPrefixes)
 	return text, subbedChars
 end
 
---[==[Make the display text (i.e. what is displayed on the page).]==]
+--[==[
+Make the display text (i.e. what is displayed on the page).
+]==]
 function Language:makeDisplayText(text, sc, keepPrefixes)
 	if not text or text == "" then
 		return text
@@ -1856,29 +1991,28 @@ function Language:makeDisplayText(text, sc, keepPrefixes)
 	return undoTempSubstitutions(text, subbedChars)
 end
 
---[==[Transliterates the text from the given script into the Latin script (see
-[[Wiktionary:Transliteration and romanization]]). The language must have the <code>translit</code> property for this to
-work; if it is not present, {{code|lua|nil}} is returned.
+--[==[
+Transliterate the text from the given script into Latin script (see [[Wiktionary:Transliteration and romanization]]).
+The language must have the `translit` property for this to work; if it is not present, {nil} is returned.
 
-The <code>sc</code> parameter is handled by the transliteration module, and how it is handled is specific to that
-module. Some transliteration modules may tolerate {{code|lua|nil}} as the script, others require it to be one of the
-possible scripts that the module can transliterate, and will throw an error if it's not one of them. For this reason,
-the <code>sc</code> parameter should always be provided when writing non-language-specific code.
+The `sc` parameter is handled by the transliteration module, and how it is handled is specific to that module. Some
+transliteration modules may tolerate {nil} as the script, others require it to be one of the possible scripts that the
+module can transliterate, and will throw an error if it's not one of them. For this reason, the `sc` parameter should
+always be provided when writing non-language-specific code.
 
-The <code>module_override</code> parameter is used to override the default module that is used to provide the
-transliteration. This is useful in cases where you need to demonstrate a particular module in use, but there is no
-default module yet, or you want to demonstrate an alternative version of a transliteration module before making it
-official. It should not be used in real modules or templates, only for testing. All uses of this parameter are tracked
-by [[Wiktionary:Tracking/languages/module_override]].
+The `module_override` parameter is used to override the default module that is used to provide the transliteration.
+This is useful in cases where you need to demonstrate a particular module in use, but there is no default module yet,
+or you want to demonstrate an alternative version of a transliteration module before making it official. It should not
+be used in real modules or templates, only for testing. All uses of this parameter are tracked by
+[[Wiktionary:Tracking/languages/module_override]].
 '''Known bugs''':
-* This function assumes {tr(s1) .. tr(s2) == tr(s1 .. s2)}. When this assertion fails, wikitext markups like <nowiki>'''</nowiki> can cause wrong transliterations.
-* HTML entities like <code>&amp;apos;</code>, often used to escape wikitext markups, do not work.
+* This function assumes {tr(s1) .. tr(s2) == tr(s1 .. s2)}. When this assertion fails, wikitext markups like
+<nowiki>'''</nowiki> can cause wrong transliterations.
+* HTML entities like `&amp;apos;`, often used to escape wikitext markups, do not work.
 ]==]
 function Language:transliterate(text, sc, module_override)
 	-- If there is no text, or the language doesn't have transliteration data and there's no override, return nil.
-	if not (self._data.translit or module_override) then
-		return nil
-	elseif not text or text == "" or text == "-" then
+	if not text or text == "" or text == "-" then
 		return text
 	end
 	-- If the script is not transliteratable (and no override is given), return nil.
@@ -1931,12 +2065,14 @@ function Language:transliterate(text, sc, module_override)
 		text = undoTempSubstitutions(text, subbedChars)
 	end
 
-	-- If the script does not use capitalization, then capitalize any letters of the transliteration which are
-	-- immediately preceded by a caret (and remove the caret).
-	if text and not sc:hasCapitalization() and text:find("^", 1, true) then
-		text = processCarets(text, "%^([\128-\191\244]*%*?)([^\128-\191\244][\128-\191]*)", function(m1, m2)
-			return m1 .. uupper(m2)
-		end)
+	-- If allowed for this script, capitalize transliteration letters preceded by ^ and remove the caret.
+	if text and text:find("^", 1, true) then
+		assertCaretCapitalizationAllowed(text, sc)
+		if sc:hasCaretCapitalization() then
+			text = processCarets(text, "%^([\128-\191\244]*%*?)([^\128-\191\244][\128-\191]*)", function(m1, m2)
+				return m1 .. uupper(m2)
+			end)
+		end
 	end
 
 	-- Track module overrides.
@@ -1972,12 +2108,15 @@ do
 	end
 end
 
---[==[Returns {{code|lua|true}} if the language has a transliteration module, or {{code|lua|false}} if it doesn't.]==]
+--[==[
+Return {true} if the language has a transliteration module, or {false} if it doesn't.
+]==]
 function Language:hasTranslit()
 	return not not self._data.translit
 end
 
---[==[Returns {{code|lua|true}} if the language uses the letters I/ı and İ/i, or {{code|lua|false}} if it doesn't.]==]
+--[==[
+Return {true} if the language uses the letters I/ı and İ/i, or {false} if it doesn't.]==]
 function Language:hasDottedDotlessI()
 	return not not self._data.dotted_dotless_i
 end
@@ -2009,6 +2148,7 @@ function Language:toJSON(opts)
 		aliases = function() return self:getAliases() end,
 		varieties = function() return self:getVarieties() end,
 		otherNames = function() return self:getOtherNames() end,
+		pseudoFamilies = function() return self:getPseudoFamilyCodes() end,
 		scripts = function() return self:getScriptCodes() end,
 		type = function() return keys_to_list(self:getTypes()) end,
 		wikimediaLanguages = function() return self:getWikimediaLanguageCodes() end,
@@ -2050,7 +2190,7 @@ do
 		local key_types = {
 			[2] = "unique",
 			aliases = "unique",
-			otherNames = "unique",
+			other_names = "unique",
 			type = "append",
 			varieties = "unique",
 			wikipedia_article = "unique",
@@ -2157,10 +2297,14 @@ do
 
 	--[==[
 	<span style="color: var(--wikt-palette-red,#BA0000)">This function is not for use in entries or other content pages.</span>
-	Returns a blob of data about the language. The format of this blob is undocumented, and perhaps unstable; it's intended for things like the module's own unit-tests, which are "close friends" with the module and will be kept up-to-date as the format changes. If `extra` is set, any extra data in the relevant `/extra` module will be included. (Note that it will be included anyway if it has already been loaded into the language object.) If `raw` is set, then the returned data will not contain any data inherited from parent objects.
-	-- Do NOT use these methods!
-	-- All uses should be pre-approved on the talk page!
-	]==]
+Return a blob of data about the language. The format of this blob is undocumented, and perhaps unstable; it's intended
+for things like the module's own unit-tests, which are "close friends" with the module and will be kept up-to-date as
+the format changes. If `extra` is set, any extra data in the relevant `/extra` module will be included. (Note that it
+will be included anyway if it has already been loaded into the language object.) If `raw` is set, then the returned data
+will not contain any data inherited from parent objects.
+-- Do NOT use these methods!
+-- All uses should be pre-approved on the talk page!
+]==]
 	function Language:getData(extra, raw)
 		if extra then
 			self:loadInExtraData()
@@ -2171,7 +2315,8 @@ do
 			return data
 		end
 		local stack = get_stack(data)
-		-- If there isn't a stack or its length is 1, return the data. Extra data (if any) will be included, as it's stored at key 0 and doesn't affect the reported length.
+		-- If there isn't a stack or its length is 1, return the data. Extra data (if any) will be included, as it's
+		-- stored at key 0 and doesn't affect the reported length.
 		if stack == nil then
 			return data
 		end
@@ -2179,7 +2324,7 @@ do
 		if n == 1 then
 			return data
 		end
-		local extra = stack[0]
+		extra = stack[0]
 		-- If there isn't any extra data, return the top layer of the stack.
 		if extra == nil then
 			return stack[n]
@@ -2205,14 +2350,18 @@ do
 			return
 		end
 		self._data = data
-		-- Load extra data from the relevant module and add it to the stack at key 0, so that the __index and __pairs metamethods will pick it up, since they iterate down the stack until they run out of layers.
+		-- Load extra data from the relevant module and add it to the stack at key 0, so that the __index and __pairs
+		-- metamethods will pick it up, since they iterate down the stack until they run out of layers.
 		local code = self._code
 		local modulename = get_extra_data_module_name(code)
 		-- No data cached as false.
 		stack[0] = modulename and load_data(modulename)[code] or false
 	end
 
-	--[==[Returns the name of the module containing the language's data. Currently, this is always [[Module:scripts/data]].]==]
+	--[==[
+Return the name of the module containing the language's data, e.g. [[Module:languages/data/3/k]] for three-letter codes
+beginning with `k`.
+]==]
 	function Language:getDataModuleName()
 		local name = self._dataModuleName
 		if name == nil then
@@ -2223,7 +2372,10 @@ do
 		return name
 	end
 
-	--[==[Returns the name of the module containing the language's data. Currently, this is always [[Module:scripts/data]].]==]
+	--[==[
+Return the name of the module containing the language's extra data, e.g. [[Module:languages/data/3/k/extra]] for
+three-letter codes beginning with `k`.
+]==]
 	function Language:getExtraDataModuleName()
 		local name = self._extraDataModuleName
 		if name == nil then
@@ -2280,9 +2432,19 @@ do
 	make_object = export.makeObject
 end
 
---[==[Finds the language whose code matches the one provided. If it exists, it returns a <code class="nf">Language</code> object representing the language. Otherwise, it returns {{code|lua|nil}}, unless <code class="n">paramForError</code> is given, in which case an error is generated. If <code class="n">paramForError</code> is {{code|lua|true}}, a generic error message mentioning the bad code is generated; otherwise <code class="n">paramForError</code> should be a string or number specifying the parameter that the code came from, and this parameter will be mentioned in the error message along with the bad code. If <code class="n">allowEtymLang</code> is specified, etymology-only language codes are allowed and looked up along with normal language codes. If <code class="n">allowFamily</code> is specified, language family codes are allowed and looked up along with normal language codes.]==]
+--[==[
+Find the language whose code matches the one provided. If it exists, return a `Language` object representing the
+language. Otherwise, return {nil}, unless `paramForError` is given, in which case an error is generated. If
+`paramForError` is {true}, a generic error message mentioning the bad code is generated; otherwise `paramForError`
+should be a string or number specifying the parameter that the code came from, and this parameter will be mentioned
+in the error message along with the bad code. If `allowEtymLang` is specified, etymology-only language codes are allowed
+and looked up along with full language codes. If `allowFamily` is specified, language family codes are allowed and
+looked up along with normal language codes.
+]==]
 function export.getByCode(code, paramForError, allowEtymLang, allowFamily)
-	-- Track uses of paramForError, ultimately so it can be removed, as error-handling should be done by [[Module:parameters]], not here.
+	-- [[ Track uses of paramForError, ultimately so it can be removed, as error-handling should be done by
+	-- [[Module:parameters]], not here. ]] -- I (Benwing) disagree; that is an idealistic goal unlikely to be achievable
+	-- realistically.
 	if paramForError ~= nil then
 		track("paramForError")
 	end
@@ -2311,7 +2473,10 @@ function export.getByCode(code, paramForError, allowEtymLang, allowFamily)
 	local data = load_data(get_data_module_name(norm_code))[norm_code] or
 		allowEtymLang and load_data(etymology_languages_data_module)[norm_code]
 
-	-- If no data was found and allowFamily is set, check the family data. If the main family data was found, make the object with [[Module:families]] instead, as family objects have different methods. However, if it's an etymology-only family, use make_object in this module (which handles object inheritance), and the family-specific methods will be inherited from the parent object.
+	-- If no data was found and allowFamily is set, check the family data. If the main family data was found, make the
+	-- object with [[Module:families]] instead, as family objects have different methods. However, if it's an
+	-- etymology-only family, use make_object in this module (which handles object inheritance), and the
+	-- family-specific methods will be inherited from the parent object.
 	if data == nil and allowFamily then
 		data = load_data("Module:families/data")[norm_code]
 		if data ~= nil then
@@ -2333,9 +2498,19 @@ function export.getByCode(code, paramForError, allowEtymLang, allowFamily)
 end
 get_by_code = export.getByCode
 
---[==[Finds the language whose canonical name (the name used to represent that language on Wiktionary) or other name matches the one provided. If it exists, it returns a <code class="nf">Language</code> object representing the language. Otherwise, it returns {{code|lua|nil}}, unless <code class="n">paramForError</code> is given, in which case an error is generated. If <code class="n">allowEtymLang</code> is specified, etymology-only language codes are allowed and looked up along with normal language codes. If <code class="n">allowFamily</code> is specified, language family codes are allowed and looked up along with normal language codes.
-The canonical name of languages should always be unique (it is an error for two languages on Wiktionary to share the same canonical name), so this is guaranteed to give at most one result.
-This function is powered by [[Module:languages/canonical names]], which contains a pre-generated mapping of full-language canonical names to codes. It is generated by going through the [[:Category:Language data modules]] for full languages. When <code class="n">allowEtymLang</code> is specified for the above function, [[Module:etymology languages/canonical names]] may also be used, and when <code class="n">allowFamily</code> is specified for the above function, [[Module:families/canonical names]] may also be used.]==]
+--[==[
+Find the language whose canonical name (the name used to represent that language on Wiktionary) or other name matches
+the one provided. If it exists, return a `Language` object representing the language. Otherwise, return {nil}, unless
+`paramForError` is given, in which case an error is generated. If `allowEtymLang` is specified, etymology-only language
+codes are allowed and looked up along with full language codes. If `allowFamily` is specified, language family codes are
+allowed and looked up along with normal language codes. The canonical name of languages should always be unique (it is
+an error for two languages on Wiktionary to share the same canonical name), so this is guaranteed to give at most one
+result. This function is powered by [[Module:languages/canonical names]], which contains a pre-generated mapping of
+full-language canonical names to codes. It is generated by going through the [[:Category:Language data modules]] for
+full languages. When `allowEtymLang` is specified for the above function, [[Module:etymology languages/canonical names]]
+may also be used, and when `allowFamily` is specified for the above function, [[Module:families/canonical names]] may
+also be used.
+]==]
 function export.getByCanonicalName(name, errorIfInvalid, allowEtymLang, allowFamily)
 	local byName = load_data("Module:languages/canonical names")
 	local code = byName and byName[name]
@@ -2365,7 +2540,10 @@ function export.getByCanonicalName(name, errorIfInvalid, allowEtymLang, allowFam
 	return retval
 end
 
---[==[Used by [[Module:languages/data/2]] (et al.) and [[Module:etymology languages/data]], [[Module:families/data]], [[Module:scripts/data]] and [[Module:writing systems/data]] to finalize the data into the format that is actually returned.]==]
+--[==[
+Used by [[Module:languages/data/2]] (et al.) and [[Module:etymology languages/data]], [[Module:families/data]],
+[[Module:scripts/data]] and [[Module:writing systems/data]] to finalize the data into the format that is actually returned.
+]==]
 function export.finalizeData(data, main_type, variety)
 	local fields = {"type"}
 	if main_type == "language" then
@@ -2380,8 +2558,10 @@ function export.finalizeData(data, main_type, variety)
 	local fields_len = #fields
 	for _, entity in next, data do
 		if variety then
-			-- Move parent from 3 to "parent" and family from "family" to 3. These are different for the sake of convenience, since very few varieties have the family specified, whereas all of them have a parent.
-			entity.parent, entity[3], entity.family = entity[3], entity.family
+			-- Move parent from 3 to "parent" and family from "family" to 3. These are different for the sake of
+			-- convenience, since very few varieties have the family specified, whereas all of them have a parent.
+			entity.parent, entity[3] = entity[3], entity.family
+			entity.family = nil
 		-- Give the type "regular" iff not a variety and no other types are assigned.
 		elseif not (entity.type or entity.parent) then
 			entity.type = "regular"
@@ -2397,7 +2577,9 @@ function export.finalizeData(data, main_type, variety)
 	return data
 end
 
---[==[For backwards compatibility only; modules should require the error themselves.]==]
+--[==[
+For backwards compatibility only; modules should require the error themselves.
+]==]
 function export.err(lang_code, param, code_desc, template_tag, not_real_lang)
 	return require("Module:languages/error")(lang_code, param, code_desc, template_tag, not_real_lang)
 end
