@@ -15,11 +15,13 @@ and quote, and in turn calls this module to display the quote.
 ]==]
 local debug_track_module = "Module:debug/track"
 local decorations_module = "Module:decorations"
+local headword_data_module = "Module:headword/data"
+local headword_page_module = "Module:headword/page"
 local links_module = "Module:links"
 local script_utilities_module = "Module:script utilities"
 local string_utilities_module = "Module:string utilities"
 local utilities_module = "Module:utilities"
-local uxquote_data_module = "Module:uxquote/data"
+local uxquote_data_module = "Module:User:Benwing2/uxquote/data"
 
 local m_str_utils = require(string_utilities_module)
 
@@ -156,8 +158,10 @@ the following fields are recognized in `data` (all are optional except as marked
 	quotation text and should always be based off of the main text, not the original text. Used for
 	categories. May be an etymology language (REQUIRED).
 * `text`: Text of uxquote.
+* `links_processed`: Internal flag set by a preprocessor if the text already contains fully formed links.
 * `sc`: Script object of text.
-* `tr`: Manual transliteration.
+* `tr`: Transliteration, supplied by the caller or a preprocessor.
+* `generated_tr`: Internal flag for automatically generated transliterations from a preprocessor.
 * `ts`: Transcription.
 * `norm`: Normalized version of text.
 * `normsc`: Script object of normalized version of text, or "auto".
@@ -168,7 +172,7 @@ the following fields are recognized in `data` (all are optional except as marked
   {{tl|ux}}). If it has the specific value "quote-meta", this is a quotation with citation (invoked from {{tl|quote-*}}
   or {{tl|RQ}}). This controls the CSS class used to display the uxquote, as well as the face used to tag the uxquote
   (which in turn results in the uxquote being upright text if a quotation, and italic text if a usage example).
-* `title`: Title object of the current page (REQUIRED).
+* `page`: Logical page object from [[Module:headword/page]] (REQUIRED).
 * `q`: List of left qualifiers.
 * `qq`: List of right qualifiers.
 * `l`: List of left labels.
@@ -216,7 +220,7 @@ local function process_single_text(data)
 	local nocat = data.nocat
 	local categories = data.categories
 	local example_type = data.example_type
-	local title = data.title
+	local page = data.page
 
 	if normsc == "auto" then
 		normsc = nil
@@ -241,7 +245,7 @@ local function process_single_text(data)
 		if tr then
 			-- [[Special:WhatLinksHere/Wiktionary:Tracking/uxquote/manual-tr]]
 			-- [[Special:WhatLinksHere/Wiktionary:Tracking/uxquote/manual-tr/LANGCODE]]
-			track("manual-tr", langcode)
+			if not data.generated_tr then track("manual-tr", langcode) end
 		else
 			-- First, try transliterating the normalization, if supplied.
 			if norm and normsc then
@@ -280,7 +284,7 @@ local function process_single_text(data)
 			end
 		end
 	end
-	if tr and norm then
+	if tr and norm and not data.generated_tr then
 		track("tr-and-norm")
 	end
 	if tr then
@@ -291,8 +295,10 @@ local function process_single_text(data)
 		ts = "/" .. ts .. "/"
 	end
 
-	local function do_language_and_script_tagging(uxquote, uxquote_sc, css_class)
-		uxquote = require(links_module).embedded_language_links{term = uxquote, lang = lang, sc = uxquote_sc}
+	local function do_language_and_script_tagging(uxquote, uxquote_sc, css_class, links_processed)
+		if not links_processed then
+			uxquote = require(links_module).embedded_language_links{term = uxquote, lang = lang, sc = uxquote_sc}
+		end
 
 		local face
 		if quote then
@@ -309,19 +315,19 @@ local function process_single_text(data)
 	if text then
 		text = do_language_and_script_tagging(text, sc,
 			quote == "quote-meta" and css_classes.quotation_with_citation or
-			quote and css_classes.quotation or css_classes.example)
+			quote and css_classes.quotation or css_classes.example, data.links_processed)
 
 		if not nocat then
 			-- Only add [[Citations:foo]] to [[:Category:LANG terms with quotations]] if [[foo]] exists.
 			local ok_to_add_cat
-			if title.nsText ~= "Citations" then
+			if page.namespace ~= "Citations" then
 				ok_to_add_cat = true
 			else
 				-- Here we don't want to use the subpage text because we check [[Citations:foo]] against [[foo]] and
 				-- if there's a slash in what follows 'Citations:', we want to check against the full page with the
 				-- slash.
-				local mainspace_title = mw.title.new(title.text)
-				if mainspace_title and mainspace_title.exists then
+				local mainspace_title = mw.title.new(page.pagename_with_base)
+				if mainspace_title and mainspace_title.content then
 					ok_to_add_cat = true
 				end
 			end
@@ -392,8 +398,47 @@ local function text_list(value, field)
 	return value
 end
 
+-- Exact language and nearest parent take precedence over family fallbacks.
+-- A false language entry explicitly disables inherited processing.
+local function get_processor(lang)
+	local registry = mw.loadData(uxquote_data_module).processors
+	if not registry then return nil end
+	local has_languages = false
+	-- The registry comes from mw.loadData(), whose tables do not support next().
+	for _ in pairs(registry.languages) do has_languages = true; break end -- luacheck: ignore 512
+	if has_languages then
+		local ancestor = lang
+		while ancestor do
+			local processor = registry.languages[ancestor:getCode()]
+			if processor ~= nil then return processor or nil end
+			ancestor = ancestor:getParent()
+		end
+	end
+	for _, family in ipairs(registry.families) do
+		if lang:inFamily(family[1]) then return family[2] end
+	end
+end
+
 local function process_uxquote_text(group, context, prefix)
 	local texts = text_list(group.text, prefix .. "text")
+	local first = texts[1]
+	local processor = first and first.text and get_processor(first.lang or group.lang)
+	if processor then
+		if first.text:sub(1, 1) == "!" then
+			-- Do not mutate caller-owned objects.
+			local copy, item = {}, {}
+			for k, v in pairs(first) do item[k] = v end
+			item.text = item.text:sub(2)
+			copy[1] = item
+			for i = 2, #texts do copy[i] = texts[i] end
+			texts = copy
+		else
+			-- The processor returns a group in the same public representation.
+			-- It must not mutate the input group or context.
+			group = require(processor).preprocess(group, context)
+			texts = text_list(group.text, prefix .. "text")
+		end
+	end
 	local trs = text_list(group.tr, prefix .. "tr")
 	local tss = text_list(group.ts, prefix .. "ts")
 	local norms = text_list(group.norm, prefix .. "norm")
@@ -411,6 +456,7 @@ local function process_uxquote_text(group, context, prefix)
 		-- Preserve nil for automatic transliteration on the primary text.
 		if primary then
 			d.tr = (trs[1] or {}).text
+			d.generated_tr = (trs[1] or {}).generated
 			d.ts = (tss[1] or {}).text
 			d.norm, d.normsc = norm.text, norm.sc
 			d.normurl, d.normurlparam = norm.url, norm.urlparam or prefix .. "normurl"
@@ -455,7 +501,7 @@ Translation and literal translation support url and urlparam. Multiple primary t
 other lists currently accept at most one object. Missing tr requests automatic transliteration; "-" suppresses it.
 orig is an optional group with lang, text, tr, ts and norm. Other example-wide fields are inline, quote,
 audio, source, footer, nocat, noreq, sortkey, brackets, class, pagename and collapsed.
-collapsed hides secondary text variants and linguistic annotations using the visibility-switching gadget.
+collapsed hides secondary text variants, linguistic annotations and the optional source using the visibility-switching gadget.
 ]==]
 function export.format_uxquote(data)
 	local allowed = {lang=true, termlang=true, text=true, tr=true, ts=true, norm=true, t=true, lit=true,
@@ -476,21 +522,8 @@ function export.format_uxquote(data)
 	local sortkey = data.sortkey
 	local noreq = data.noreq
 
-	local title
-	if data.pagename then -- for testing, doc pages, etc.
-		title = mw.title.new(data.pagename)
-		if not title then
-			error(("Bad value for `data.pagename`: '%s'"):format(data.pagename))
-		end
-	else
-		title = mw.title.getCurrentTitle()
-	end
-
-	--[[
-	if title.nsText == "Reconstruction" or lang:hasType("reconstructed") then
-		error("Reconstructed languages and reconstructed terms cannot have usage examples, as we have no record of their use.")
-	end
-	]]
+	local page = data.pagename and require(headword_page_module).process_page(data.pagename, true) or
+		mw.loadData(headword_data_module).page
 
 	if lit then
 		lit = "(literally, “" .. span(css_classes.literally, lit) .. "”" .. format_url(liturl, liturlparam or "liturl") .. ")"
@@ -507,7 +540,7 @@ function export.format_uxquote(data)
 	local example_type = quote and "quotation" or "usage example" -- used in error messages and categories
 	local categories = {}
 
-	local context = {termlang = termlang, quote = quote, title = title, nocat = data.nocat,
+	local context = {termlang = termlang, quote = quote, page = page, nocat = data.nocat,
 		categories = categories, example_type = example_type}
 	local uxquote_obj = process_uxquote_text(data, context, "")
 	local orig_obj = data.orig and process_uxquote_text(data.orig, context, "orig") or nil
@@ -537,9 +570,17 @@ function export.format_uxquote(data)
 
 	local layout = data.inline == "auto" and "auto" or data.inline and "inline" or "multiline"
 
-	local function annotated_text(item)
-		return item.text .. (item.annotation and item.annotation ~= "" and
-			" " .. span("usex-annotation", "&#91;" .. item.annotation .. "&#93;") or "")
+	local collapsing = false
+	local function annotated_text(item, hide_annotation)
+		if not item.annotation or item.annotation == "" then
+			return item.text
+		end
+		local annotation = " " .. span("usex-annotation", "&#91;" .. item.annotation .. "&#93;")
+		if hide_annotation and data.collapsed then
+			collapsing = true
+			annotation = span("vsHide", annotation)
+		end
+		return item.text .. annotation
 	end
 
 	local function annotation_lines(obj)
@@ -566,7 +607,7 @@ function export.format_uxquote(data)
 	if orig_obj then
 		for i, item in ipairs(orig_obj.formatted) do
 			table.insert(lines, {
-				text = (i == 1 and "[" .. original_text or "") .. annotated_text(item) ..
+				text = (i == 1 and "[" .. original_text or "") .. annotated_text(item, i == 1) ..
 					(i == #orig_obj.formatted and "]" or ""),
 				sep = i == 1 and "open" or "slash",
 				collapsible = i > 1,
@@ -599,36 +640,53 @@ function export.format_uxquote(data)
 	end
 	local source_footer = {}
 	if source then
-		table.insert(source_footer, {text = source, sep = "space"})
+		table.insert(source_footer, {text = source, sep = "space", collapsible = true})
 	end
 	if footer then
 		table.insert(source_footer, {text = footer, sep = "space"})
 	end
 	if source_footer[1] and (uxquote_obj.tr[1] or uxquote_obj.ts[1] or uxquote_obj.norm[1] or translation or lit) then
-		table.insert(lines, {sublines = source_footer})
+		table.insert(lines, {sublines = source_footer, collapsible = not footer})
 	else
 		for _, line in ipairs(source_footer) do
 			table.insert(lines, line)
 		end
 	end
 
-	local collapsing = false
-	if data.collapsed then
+	local function has_collapsible(lines)
 		for _, line in ipairs(lines) do
-			if line.collapsible then
-				collapsing = true
-				break
+			if line.collapsible or line.sublines and has_collapsible(line.sublines) then
+				return true
 			end
 		end
+		return false
+	end
+
+	-- Find the final visible leaf even in a group with a hidden source and
+	-- a visible footer, or with no visible detail lines at all.
+	local function last_line(lines, visible_only)
+		for i = #lines, 1, -1 do
+			local line = lines[i]
+			if not visible_only or not line.collapsible then
+				if not line.sublines then return line end
+				local leaf = last_line(line.sublines, visible_only)
+				if leaf then return leaf end
+			end
+		end
+	end
+
+	if data.collapsed and has_collapsible(lines) then
+		collapsing = true
 	end
 
 	local block = layout ~= "inline"
 	local format_lines
 
-	local function format_line(line, bracket)
-		local hidden_class = collapsing and line.collapsible and " vsHide" or ""
+	local function format_line(line, bracket, ancestor_hidden)
+		local hidden = collapsing and line.collapsible
+		local hidden_class = hidden and not ancestor_hidden and " vsHide" or ""
 		local content = line.text and span(layout_classes.text, line.text .. (line.collapsed_bracket or "") .. bracket) or
-			format_lines(line.sublines, bracket)
+			format_lines(line.sublines, bracket, ancestor_hidden or hidden)
 		if block then
 			return ('<dd class="%s"%s%s>%s</dd>'):format(layout_classes.line .. (line.primary_variant and " usex-primary-variant" or "") .. hidden_class,
 				line.sep and (' data-sep="%s"'):format(line.sep) or "",
@@ -638,32 +696,23 @@ function export.format_uxquote(data)
 			content .. (line.close and span(layout_classes.sep, separators[line.close]) or ""))
 	end
 
-	function format_lines(lines, bracket)
+	function format_lines(lines, bracket, ancestor_hidden)
 		local result = {}
 		for i, line in ipairs(lines) do
-			result[i] = format_line(line, i == #lines and bracket or "")
+			result[i] = format_line(line, i == #lines and bracket or "", ancestor_hidden)
 		end
 		return wrap(block and "dl" or "span", layout_classes.lines, table.concat(result))
 	end
 
-	local text = annotated_text(uxquote_obj.formatted[1]) .. format_audio(audio)
+	local text = annotated_text(uxquote_obj.formatted[1], true) .. format_audio(audio)
 	local bracket = data.brackets and span((quote and "quote" or "cite") .. "-mention-brac", "]") or ""
 	if collapsing then
 		-- The ordinary closing bracket stays on the final line when expanded.
 		-- Supply a second, collapsed-only bracket on the last visible line if needed.
-		if bracket ~= "" and lines[#lines].collapsible then
+		local last_visible = last_line(lines, true)
+		if bracket ~= "" and last_visible ~= last_line(lines, false) then
 			local fallback = span("vsShow", bracket)
-			local last_visible
-			for i = #lines, 1, -1 do
-				if not lines[i].collapsible then
-					last_visible = lines[i]
-					break
-				end
-			end
 			if last_visible then
-				while last_visible.sublines do
-					last_visible = last_visible.sublines[#last_visible.sublines]
-				end
 				last_visible.collapsed_bracket = fallback
 			else
 				text = text .. fallback
@@ -679,7 +728,7 @@ function export.format_uxquote(data)
 		class = class .. " " .. data.class
 	end
 	if collapsing then
-		result = ('<%s class="%s vsSwitcher" data-toggle-category="example-details">%s</%s>'):format(
+		result = ('<%s class="%s usex-collapsible vsSwitcher" data-toggle-category="example-details">%s</%s>'):format(
 			block and "div" or "span", class, result, block and "div" or "span")
 	else
 		result = (block and div or span)(class, result)
