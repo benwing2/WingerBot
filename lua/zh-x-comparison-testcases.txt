@@ -53,10 +53,12 @@ The nine square-bracket tests are included below.
 
 == Additional patch 6b tests ==
 === Collocations and language dispatch ===
-* Collocations (multiline, inline and automatic):
-{{demo2|<nowiki>{{zh-co|'''學習''' 中文|to learn Chinese}}</nowiki>|compare=<nowiki>{{User:Benwing2/co|cmn|'''學習''' 中文|to learn Chinese}}</nowiki>|nocat=1}}
-{{demo2|<nowiki>{{zh-co|'''學習''' 中文|to learn Chinese}}</nowiki>|compare=<nowiki>{{User:Benwing2/coi|cmn|'''學習''' 中文|to learn Chinese}}</nowiki>|nocat=1}}
-{{demo2|<nowiki>{{zh-co|'''學習''' 中文|to learn Chinese}}</nowiki>|compare=<nowiki>{{User:Benwing2/coa|cmn|'''學習''' 中文|to learn Chinese}}</nowiki>|nocat=1}}
+* Collocation, explicit multiline:
+: {{demo2|<nowiki>{{zh-co|'''學習''' 中文|to learn Chinese}}</nowiki>|compare=<nowiki>{{User:Benwing2/co|cmn|'''學習''' 中文|to learn Chinese}}</nowiki>|nocat=1}}
+* Collocation, explicit inline:
+: {{demo2|<nowiki>{{zh-co|'''學習''' 中文|to learn Chinese}}</nowiki>|compare=<nowiki>{{User:Benwing2/coi|cmn|'''學習''' 中文|to learn Chinese}}</nowiki>|nocat=1}}
+* Collocation, automatic:
+: {{demo2|<nowiki>{{zh-co|'''學習''' 中文|to learn Chinese}}</nowiki>|compare=<nowiki>{{User:Benwing2/coa|cmn|'''學習''' 中文|to learn Chinese}}</nowiki>|nocat=1}}
 * Chinese code (default Mandarin pronunciation):
 {{demo2|<nowiki>{{zh-x|這個 是 一 個 測試。|This is a test.}}</nowiki>|compare=<nowiki>{{User:Benwing2/uxa|zh|這個 是 一 個 測試。|This is a test.}}</nowiki>|nocat=1}}
 * Classical Chinese:
@@ -84,9 +86,9 @@ The nine square-bracket tests are included below.
 * Primary annotation is the only hidden detail (no second script form or tr):
 : {{User:Benwing2/ux|cmn|人|person|tr=-|collapsed=y|nocat=1}}
 * Closing bracket, hidden final source:
-: [{{User:Benwing2/uxa|cmn|這個 是 一 個 測試。|This is a test.|source=Test source|brackets=y|collapsed=y|nocat=1}}
+: {{User:Benwing2/uxa|cmn|這個 是 一 個 測試。|This is a test.|source=Test source|brackets=y|collapsed=y|nocat=1}}
 * Closing bracket, visible final footer:
-: [{{User:Benwing2/uxa|cmn|這個 是 一 個 測試。|This is a test.|source=Test source|footer=Test footer|brackets=y|collapsed=y|nocat=1}}
+: {{User:Benwing2/uxa|cmn|這個 是 一 個 測試。|This is a test.|source=Test source|footer=Test footer|brackets=y|collapsed=y|nocat=1}}
 * No hidden details: no toggle or red rule.
 : {{User:Benwing2/ux|en|This is a test.|collapsed=y|nocat=1}}
 
