@@ -597,6 +597,8 @@ other lists currently accept at most one object. Missing tr requests automatic t
 orig is an optional group with lang, text, tr, ts and norm. Other example-wide fields are inline, quote,
 audio, source, footer, nocat, noreq, sortkey, brackets, class, pagename and collapsed.
 collapsed hides secondary text variants, linguistic annotations and the optional source using the visibility-switching gadget.
+brackets encloses the example in brackets, except for quote-meta, where Module:quote supplies the opening bracket
+before the bibliographic line.
 ]==]
 function export.format_uxquote(data)
 	local allowed = {lang=true, termlang=true, text=true, tr=true, ts=true, norm=true, t=true, lit=true,
@@ -842,7 +844,11 @@ function export.format_uxquote(data)
 		end
 
 		local text = annotated_text(uxquote_obj.formatted[1], true) .. format_audio(audio)
-		local bracket = data.brackets and span((quote and "quote" or "cite") .. "-mention-brac", "]") or ""
+		local bracket_class = (quote and "quote" or "cite") .. "-mention-brac"
+		local bracket = data.brackets and span(bracket_class, "]") or ""
+		if data.brackets and quote ~= "quote-meta" then
+			text = span(bracket_class, "[") .. text
+		end
 		if collapsing then
 			-- The ordinary closing bracket stays on the final line when expanded.
 			-- Supply a second, collapsed-only bracket on the last visible line if needed.
@@ -879,11 +885,15 @@ function export.format_uxquote(data)
 	end
 
 	local result, layout_annotations, collapsing = render(false)
-	if layout == "auto" and layout_annotations and not collapsing and not data.class and not audio then
+	-- The standard collocation class is safe to reproduce for accurate sizing.
+	-- Other caller-supplied classes may have layout or gadget side effects.
+	if layout == "auto" and layout_annotations and not collapsing and
+			(not data.class or data.class == "collocation") and not audio then
 		local measurement, reason = safe_measurement(render(true))
 		if measurement then
 			result = div("usex-auto-measured",
-				'<div class="usex-auto usex-auto-measure" aria-hidden="true" style="display:none">' .. measurement .. "</div>" ..
+				'<div class="usex-auto usex-auto-measure' .. (data.class and " " .. data.class or "") ..
+				'" aria-hidden="true" style="display:none">' .. measurement .. "</div>" ..
 				div("usex-auto-query", result))
 		else
 			-- Temporary diagnostic: only fixed reason strings, never caller text.
