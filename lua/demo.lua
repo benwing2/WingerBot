@@ -1,146 +1,168 @@
 local export = {}
 
+local string_remove_comments_module = "Module:string/removeComments"
+local string_utilities_module = "Module:string utilities"
+
+local require = require
+local tonumber = tonumber
+local unstrip_nowiki = mw.text.unstripNoWiki
+
+local function remove_comments(...)
+	remove_comments = require(string_remove_comments_module)
+	return remove_comments(...)
+end
+
 -- Ported from [[w:Module:Demo]] by Benwing2 on Sep 1st 2023 around 6am UTC.
+-- Significantly reworked since then; quite divergent by now.
 
--- creates a frame object that cannot access any of the parent's args
--- unless a table containing a list keys of not to inherit is provided
---
--- FIXME: This appears to do something like argument processing using [[Module:parameters]], and should be replaced
--- with a call to that module.
-local function disinherit(frame, onlyTheseKeys)
-	local parent = frame:getParent() or frame
-	local orphan = parent:newChild{}
-	orphan.getParent = parent.getParent --returns nil
-	orphan.args = {}
-	if onlyTheseKeys then
-		local family = {parent, frame}
-		for f = 1, 2 do
-			for k, v in pairs(family[f] and family[f].args or {}) do
-				orphan.args[k] = orphan.args[k] or v
-			end
-		end
-		parent.args = mw.clone(orphan.args)
-		setmetatable(orphan.args, nil)
-		for _, k in ipairs(onlyTheseKeys) do
-			rawset(orphan.args, k, nil)
-		end
-	end
-	return orphan, parent
-end
+local nowiki_strip_marker_pattern = "\127'\"`UNIQ%-%-nowiki%-" .. ("[%dA-F]"):rep(8) .. "%-QINU`\"'\127"
 
-local function getSeparator(args, default)
-	local br = tonumber(args.br) and ("<br />"):rep(args.br) or args.br
-	local sep = args.sep or br or default
-	return #sep > 0 and " " .. sep .. " " or sep
-end
+local nowiki_replacements = {
+	["gt"] = ">",
+	["lt"] = "<",
+	["#123"] = "{",
+	["#125"] = "}",
+}
 
-function export.get(frame, deffmt)
-	local params = {
-		[1] = {},
-		["fmt"] = {set = {{"inline", "i", "1"}, {"twoline", "2"}, {"multiline", "m"}, {"compact", "c"}, "raw"},
-			default = deffmt or "compact"},
-		["br"] = {},
-		["sep"] = {},
-		["reverse"] = {type = "boolean"},
-		["nocat"] = {type = "boolean"},
-		["style"] = {},
-	}
+function export.main(frame)
+	local boolean = {type = "boolean"}
 	local parent_args = frame:getParent().args
-	local args = require("Module:parameters").process(parent_args, params)
-
-	local code = args[1]
-	if code:match('UNIQ%-%-nowiki') then
-		code = mw.text.unstripNoWiki(code)
-			:gsub('&lt;', '<')
-			:gsub('&gt;', '>')
-			:gsub('&quot;', '"')
-			-- Replace `&#125;%-` with `}-` because of some server quirk leading to
-			-- =mw.text.unstripNoWiki(mw.getCurrentFrame():preprocess('<nowiki>}-</nowiki>'))
-			-- outputting `&#125;-` instead of `}-`, while it's ok with `<nowiki>} -</nowiki>`
-			:gsub('&#125;%-', '}-')
-			-- The same with `-&#123;`
-			:gsub('%-&#123;', '-{')
-	end
-	return {
-		source = code,
-		output = frame:preprocess(code):gsub(args.nocat and '%[%[Category.-%]%]' or '', ''),
-		args = args,
-	}
-end
-
-function export.main(frame, demoTable)
-	local deffmt = frame.args.fmt
-	local show = demoTable or export.get(frame, deffmt)
-	local args = show.args
-	local defsep
-	if args.fmt == "inline" or args.fmt == "twoline" then
-		defsep = (args.reverse and '⇐' or '⇒') .. (args.fmt == "twoline" and "<br />" or "")
-	elseif args.fmt == "raw" then
-		defsep = ""
-	else
-		defsep = (args.reverse and "generated from" or "which produces") .. "<br />"
-		if args.fmt == "compact" then
-			defsep = "<br />" .. defsep
-		end
-	end
-	args.sep = getSeparator(args, defsep)
-	local source = frame:extensionTag("syntaxhighlight", show.source, {
-		lang = "wikitext",
-		inline = (args.fmt == "inline" or args.fmt == "twoline" or args.fmt == "compact") and true or nil,
-		style = args.style
+	local args = require("Module:parameters").process(parent_args, {
+		[1] = true,
+		["fmt"] = {
+			set = {
+				["compact"] = true, ["c"] = "compact",
+				["inline"] = true, ["i"] = "inline", ["1"] = "inline",
+				["multiline"] = true, ["m"] = "multiline",
+				["raw"] = true,
+				["twoline"] = true, ["2"] = "twoline",
+				["twocol"] = true, ["2c"] = "twocol", ["2col"] = "twocol",
+				["nooutput"] = true, ["0"] = "nooutput",
+			},
+			default = frame.args.fmt or "compact"
+		},
+		["br"] = true,
+		["fullsep"] = true,
+		["sep"] = true,
+		["reverse"] = boolean,
+		["nocat"] = boolean,
+		["style"] = true,
+		["omit"] = {sublist = true, default = "pagename"},
+		["compare_sandbox"] = true,
+		["indent"] = true,
+		["wiki_indent"] = true,
+		-- Hack to allow for &gt; to appear in the output, if &amp;gt; is supplied in the input.
+		-- Otherwise this isn't possible because > and &gt; both end up as &gt; when placed inside of <nowiki>...</nowiki>
+		-- and passed through unstrip_nowiki(), and can't be distinguished. As a result, the code below converts &gt; back
+		-- to >, and there's no way to get a literal &gt; in the output since &amp;gt; normally ends up unchanged.
+		 ["replace_amp"] = boolean,
 	})
-	return args.reverse and
-		show.output .. args.sep .. source or
-		source .. args.sep .. show.output
-end
 
---passing of args into other module without preprocessing
-function export.module(frame)
-	local orphan, frame = disinherit(frame, {
-		'demo_template',
-		'demo_module',
-		'demo_module_func',
-		'demo_main',
-		'demo_sep',
-		'demo_br',
-		'demo_result_arg',
-		'nocat'
-	})
-	local template = frame.args.demo_template and 'Template:'..frame.args.demo_template
-	local demoFunc = frame.args.demo_module_func or 'main\n'
-	local demoModule = require('Module:' .. frame.args.demo_module)[demoFunc:match('^%s*(.-)%s*$')]
-	frame.args.br, frame.args.result_arg = frame.args.demo_sep or frame.args.demo_br, frame.args.demo_result_arg
-	local kill_categories = frame.args.nocat
-	if demoModule then
-		local named = {insert = function(self, ...) table.insert(self, ...) return self end}
-		local source = {insert = named.insert, '{{', frame.args.demo_template or frame.args.demo_module, '\n'}
-		if not template then
-			source:insert(2, '#invoke:'):insert(4, '|'):insert(5, demoFunc)
-		end
-		local insertNamed = #source + 1
-		for k, v in pairs(orphan.args) do
-			local nan, insert = type(k) ~= 'number', {v}
-			local target = nan and named or source
-			target:insert'|'
-			if nan then
-				target:insert(k):insert'=':insert'\n'
-				table.insert(insert, 1, #target)
-			end
-			target:insert(unpack(insert))
-			local nowiki = v:match('nowiki')
-			if nowiki or v:match('{{.-}}') then
-				orphan.args[k] = frame:preprocess(nowiki and mw.text.unstripNoWiki(v) or v)
+	local raw_source = args[1]
+	local fullsep, sep, fmt, rev, indent, wiki_indent =
+		args.fullsep, args.sep, args.fmt, args.reverse, args.indent, args.wiki_indent
+	wiki_indent = wiki_indent or indent or (fmt == "twoline" and ":" or "")
+	local sep_indent = indent or ""
+	if wiki_indent == "-" then
+		wiki_indent = ""
+	end
+	if sep_indent == "-" then
+		sep_indent = ""
+	end
+
+	local function get_source_and_output(stage)
+		local source = raw_source
+		if source:match(nowiki_strip_marker_pattern) then
+			-- Unescape the four patterns that automatically get escaped by nowiki
+			-- (taken from CoreTagHooks.php).
+			source = unstrip_nowiki(source)
+			source = source:gsub("()&([#gl][1t]2?[35]?);", function(pos, code)
+				local ch = nowiki_replacements[code]
+				if ch == "{" then -- -{
+					return source:byte(pos - 1) == 0x2D and ch or nil
+				elseif ch == "}" then -- }-
+					return source:byte(pos + 6) == 0x2D and ch or nil
+				end
+				return ch
+			end)
+			if args.replace_amp then
+				source = source:gsub("&amp;", "&")
 			end
 		end
-		source:insert'}}'
-		table.insert(source, insertNamed, table.concat(named))
-		return export.main(orphan, {
-			source = table.concat(source), "<>'|=~",
-			output = tostring(demoModule(orphan)):gsub(kill_categories and '%[%[Category.-%]%]' or '', ''),
-			frame = frame
+
+		if stage == "sandbox" then
+			local sandbox_source =
+				source:gsub("^(.-{{)[^{}|]+([|}])", "%1" ..
+					require(string_utilities_module).replacement_escape(args.compare_sandbox) .. "%2")
+			if sandbox_source == source then
+				error(require(string_utilities_module).escape_wikicode(
+						"Internal error: Unable to create sandbox-template ({{" .. args.compare_sandbox ..
+						"|...}}) version of source: " .. source))
+			end
+			source = sandbox_source
+		end
+
+		local output = fmt == "nooutput" and "" or remove_comments(frame:preprocess(source), "POST")
+		-- FIXME: this will miss some categories.
+		if args.nocat then
+			output = output:gsub("%[%[Category.-%]%]", "")
+		end
+		for _, param in ipairs(args.omit) do
+			if param ~= "-" then
+				-- FIXME, this doesn't correctly handle nested template calls or HTML comments in the param value
+				source = source:gsub(("| *%s *=[^{}|]*"):format(require(string_utilities_module).pattern_escape(param)), "")
+			end
+		end
+		source = frame:extensionTag("syntaxhighlight", source, {
+			lang = "wikitext",
+			inline = fmt ~= "multiline" and fmt ~= "raw" and true or nil,
+			style = args.style
 		})
+		return source, output
+	end
+
+	local prod_source, prod_output = get_source_and_output("production")
+	local sandbox_source, sandbox_output
+	if args.compare_sandbox then
+		sandbox_source, sandbox_output = get_source_and_output("sandbox")
+	end
+	local function format_output(source, output, prefix)
+		if not fullsep then
+			local br = args.br
+			if br then
+				fullsep = tonumber(br) and ("<br />"):rep(tonumber(br)) or br
+			elseif fmt == "inline" or fmt == "twoline" then
+				fullsep = (sep or (rev and "⇐" or "⇒"))
+				if fmt == "twoline" then
+					fullsep = fullsep .. (wiki_indent == "" and "<br />" or "") .. "\n" .. wiki_indent
+				end
+			elseif fmt == "raw" or fmt == "nooutput" then
+				fullsep = sep or ""
+			elseif fmt == "twocol" then
+				fullsep = sep or "||"
+			else
+				fullsep = sep_indent .. (sep or (rev and "generated from" or "which produces"))
+				if fmt == "compact" then
+					fullsep = (sep_indent == "" and "<p>" or "\n") .. fullsep .. (sep_indent == "" and "</p>" or "")
+				end
+				fullsep = "\n" .. fullsep .. "\n" .. wiki_indent
+			end
+		end
+
+		if #fullsep > 0 and not (fullsep:find("\n", nil, true) or fullsep:match("<br%f[%W].->") or fullsep:match("<p%f[%W].->")) then
+			fullsep = " " .. fullsep .. " "
+		end
+
+		local retval = wiki_indent .. prefix .. (rev and output .. fullsep .. source or source .. fullsep .. output)
+		-- error(mw.dumpObject(retval:gsub("\n", "\\n")))
+		return retval
+	end
+
+	if sandbox_output then
+		return format_output(prod_source, prod_output, "'''production:''' ") .. "\n" ..
+			format_output(sandbox_source, sandbox_output, "'''sandbox:''' ")
 	else
-		return "ERROR: Invalid module function: "..demoFunc
+		return format_output(prod_source, prod_output, "")
 	end
 end
 
