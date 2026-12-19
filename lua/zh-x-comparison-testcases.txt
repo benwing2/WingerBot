@@ -1,0 +1,132 @@
+== Chinese processor comparison tests ==
+These tests compare legacy Chinese templates with generic userspace templates. The userspace processor and wrappers must be installed before rendering. Source references are expanded temporarily into source=; tr_nocap= is deferred. Tests with pagename= require sandbox template support for that parameter. Automatic layout can differ from legacy length-based layout. Categories are suppressed by demo2.
+
+* <code><nowiki>鼓油 <sic> 雞</nowiki></code>
+{{demo2|<nowiki>{{zh-x|鼓油 <sic> 雞|Test for {{temp|sic}}.}}</nowiki>|compare=<nowiki>{{User:Benwing2/uxa|cmn|鼓油 <sic> 雞|Test for {{temp|sic}}.}}</nowiki>|nocat=1}}
+
+* <code><nowiki>鼓油 <sic:豉油> 雞</nowiki></code>
+{{demo2|<nowiki>{{zh-x|鼓油 <sic:豉油> 雞|Test for {{temp|sic}}.}}</nowiki>|compare=<nowiki>{{User:Benwing2/uxa|cmn|鼓油 <sic:豉油> 雞|Test for {{temp|sic}}.}}</nowiki>|nocat=1}}
+
+* <code><nowiki>人 總是 說：「[[不 怕 慢，就 怕 站]]。」</nowiki></code>
+{{demo2|<nowiki>{{zh-x|人 總是 說：「[[不 怕 慢，就 怕 站]]。」|Test for puncutations in pagenames.}}</nowiki>|compare=<nowiki>{{User:Benwing2/uxa|cmn|人 總是 說：「[[不 怕 慢，就 怕 站]]。」|Test for puncutations in pagenames.}}</nowiki>|nocat=1}}
+* <code><nowiki>人 總是 說：「[[一 葉 障 目，不 見 ^泰山]]。」</nowiki></code>
+{{demo2|<nowiki>{{zh-x|人 總是 說：「[[一 葉 障 目，不 見 ^泰山]]。」|Test for puncutations in pagenames.}}</nowiki>|compare=<nowiki>{{User:Benwing2/uxa|cmn|人 總是 說：「[[一 葉 障 目，不 見 ^泰山]]。」|Test for puncutations in pagenames.}}</nowiki>|nocat=1}}
+* <code><nowiki>人 總是 說：「[[一.葉.障.目，不.見.^泰山]]。」</nowiki></code>
+{{demo2|<nowiki>{{zh-x|人 總是 說：「[[一.葉.障.目，不.見.^泰山]]。」|Test for puncutations in pagenames.}}</nowiki>|compare=<nowiki>{{User:Benwing2/uxa|cmn|人 總是 說：「[[一.葉.障.目，不.見.^泰山]]。」|Test for puncutations in pagenames.}}</nowiki>|nocat=1}}
+
+The nine square-bracket tests are included below.
+
+{{demo2|<nowiki>{{zh-x|測試 分隔 測試-測試 分隔 測試-'''測試''' 分隔 '''測試-測試''' 分隔 測試{test} 分隔 '''測試{test}''' 分隔 '''測試'''{test} 剉。|Many tests and breaks.}}</nowiki>|compare=<nowiki>{{User:Benwing2/uxa|cmn|測試 分隔 測試-測試 分隔 測試-'''測試''' 分隔 '''測試-測試''' 分隔 測試{test} 分隔 '''測試{test}''' 分隔 '''測試'''{test} 剉。|Many tests and breaks.}}</nowiki>|nocat=1}}
+
+* Cantonese:
+{{demo2|<nowiki>{{zh-x|呢個 係 一 個 測試。||C}}</nowiki>|compare=<nowiki>{{User:Benwing2/uxa|yue|呢個 係 一 個 測試。}}</nowiki>|nocat=1}}
+{{demo2|<nowiki>{{zh-x|快 到 離嗮譜|ridiculously fast|C}}</nowiki>|compare=<nowiki>{{User:Benwing2/uxa|yue|快 到 離嗮譜|ridiculously fast}}</nowiki>|nocat=1}}
+{{demo2|<nowiki>{{zh-x|[[冰凍三尺，非一日之寒]]。||C}}</nowiki>|compare=<nowiki>{{User:Benwing2/uxa|yue|[[冰凍三尺，非一日之寒]]。}}</nowiki>|nocat=1}}
+* Hokkien:
+{{demo2|<nowiki>{{zh-x|這個 是 一 個 測試。||MN}}</nowiki>|compare=<nowiki>{{User:Benwing2/uxa|nan-hbl|這個 是 一 個 測試。}}</nowiki>|nocat=1}}
+* Hakka:
+{{demo2|<nowiki>{{zh-x|這個 係 一 個 測試。||H}}</nowiki>|compare=<nowiki>{{User:Benwing2/uxa|hak-six|這個 係 一 個 測試。}}</nowiki>|nocat=1}}
+
+
+* with {{para|tr}}: {{demo2|<nowiki>{{zh-x|a，o，e 開頭 的 音節 連接 在 其它 音節 後面 的 時候{hou}，如果 音節 的 界限 發生 混淆，用 隔音.符號（’）隔開，例如：pi’ao（皮襖）。|[''In {{w|Hanyu Pinyin}}''], when a syllable beginning in a, o or e is preceded by another syllable, if the division between the syllables is unclear, use the '''syllable-dividing apostrophe''' (’) to divide [''the syllables'']. For example: pi’ao {{m|zh|皮襖}}。|ref='''1958''', {{lang|zh|汉语拼音方案}} (Scheme for the Chinese Phonetic Alphabet), section 5|tr=a, o, e kāitóu de yīnjié liánjiē zài qítā yīnjié hòumiàn de shíhou, rúguǒ yīnjié de jièxiàn fāshēng hùnxiáo, yòng '''géyīn fúhào''' (’) gékāi, lìrú: pi’ ao (pí'ǎo).|tr_nocap=1}}</nowiki>|compare=<nowiki>{{User:Benwing2/uxa|cmn|a，o，e 開頭 的 音節 連接 在 其它 音節 後面 的 時候{hou}，如果 音節 的 界限 發生 混淆，用 隔音.符號（’）隔開，例如：pi’ao（皮襖）。|[''In {{w|Hanyu Pinyin}}''], when a syllable beginning in a, o or e is preceded by another syllable, if the division between the syllables is unclear, use the '''syllable-dividing apostrophe''' (’) to divide [''the syllables'']. For example: pi’ao {{m|zh|皮襖}}。|tr=a, o, e kāitóu de yīnjié liánjiē zài qítā yīnjié hòumiàn de shíhou, rúguǒ yīnjié de jièxiàn fāshēng hùnxiáo, yòng '''géyīn fúhào''' (’) gékāi, lìrú: pi’ ao (pí'ǎo).|source='''1958''', {{lang|zh|汉语拼音方案}} (Scheme for the Chinese Phonetic Alphabet), section 5}}</nowiki>|nocat=1}} <small>Expected discrepancy: <code>tr_nocap=1</code> is deferred.</small>
+* without {{para|tr}}: {{demo2|<nowiki>{{zh-x|a，o，e 開頭 的 音節 連接 在 其它 音節 後面 的 時候{hou}，如果 音節 的 界限 發生 混淆，用 隔音.符號（’）隔開，例如：pi’ao（皮襖）。|[''In {{w|Hanyu Pinyin}}''], when a syllable beginning in a, o or e is preceded by another syllable, if the division between the syllables is unclear, use the '''syllable-dividing apostrophe''' (’) to divide [''the syllables'']. For example: pi’ao {{m|zh|皮襖}}。|ref='''1958''', {{lang|zh|汉语拼音方案}} (Scheme for the Chinese Phonetic Alphabet), section 5|tr_nocap=1}}</nowiki>|compare=<nowiki>{{User:Benwing2/uxa|cmn|a，o，e 開頭 的 音節 連接 在 其它 音節 後面 的 時候{hou}，如果 音節 的 界限 發生 混淆，用 隔音.符號（’）隔開，例如：pi’ao（皮襖）。|[''In {{w|Hanyu Pinyin}}''], when a syllable beginning in a, o or e is preceded by another syllable, if the division between the syllables is unclear, use the '''syllable-dividing apostrophe''' (’) to divide [''the syllables'']. For example: pi’ao {{m|zh|皮襖}}。|source='''1958''', {{lang|zh|汉语拼音方案}} (Scheme for the Chinese Phonetic Alphabet), section 5}}</nowiki>|nocat=1}} <small>Expected discrepancy: <code>tr_nocap=1</code> is deferred.</small>
+* {{demo2|<nowiki>{{zh-x|謀'''生'''|to [[make a living]]}}</nowiki>|compare=<nowiki>{{User:Benwing2/uxa|cmn|謀'''生'''|to [[make a living]]}}</nowiki>|nocat=1}}
+* {{demo2|<nowiki>{{zh-x|恩-來}}</nowiki>|compare=<nowiki>{{User:Benwing2/uxa|cmn|恩-來}}</nowiki>|nocat=1}}
+* {{demo2|<nowiki>{{zh-x|人手.一冊|It's a bestseller|pagename=人}}</nowiki>|compare=<nowiki>{{User:Benwing2/uxa|cmn|人手.一冊|It's a bestseller|pagename=人}}</nowiki>|nocat=1}}
+* {{demo2|<nowiki>{{zh-x|武林-高手|kung fu master|pagename=武林}}</nowiki>|compare=<nowiki>{{User:Benwing2/uxa|cmn|武林-高手|kung fu master|pagename=武林}}</nowiki>|nocat=1}}
+* {{demo2|<nowiki>{{zh-x|有{Ū} 一 個\e{ê}5{} 歐巴桑 去 美國 𨑨迌\ch{hh}it4{}-tho{ô}5{}，欲 去 便所 的\e{ê}5{} 時，因為 毋\m{m̄}7{} 捌{bat}字，煞 行 入去 查埔\查甫{po͘} 的\e{ê}0{} 彼 間，無偌久\無外久，一 個\e{ê}5{} '''阿督仔''' 行 入去，隨 擱 闖{chhoàng} 出來，一直 喝{hoah} 講：「I am sorry，I am sorry。」^尾 仔\%a{á}0{}，彼個\彼e{-ê}5{} 阿婆仔 行 出來 氣掇掇\氣c{-c}h{hh}u{ò}a3{}c{c}h{hh}u{ò}a3{} 講：「^夭壽 哦！一 個\e{ê}5{} '''阿督仔''' 真 無 禮貌，行 入來 人 的\e{ê}5{} 便所，猶閣\也{iá}擱 怪 人 門「抑{a̍h} 毋\m{m̄}7{} 鎖 %咧{leh}！」|There was an old granny who went to America on vacation. When it came time for her to go to the restroom, because she was illiterate, she ended up going into the men's room. Before long, a '''roundeye''' walked in, then quickly rushed out as he kept yelling, "I am sorry, I am sorry." Finally, the old lady came out, angrily saying, "Screw him! The '''roundeye''' is very rude. He barged into my bathroom, but he still blamed me, saying the door 'wasn't locked!' (''a̍h m̄ só--leh'', which sounds like "I am sorry")"|TW|ref={{lang|zh|曹麗華}} (ed.), {{lang|zh|笑詼一則 抑m7鎖咧}}|pagename=阿啄仔}}</nowiki>|compare=<nowiki>{{User:Benwing2/uxa|nan-hbl-TW|有{Ū} 一 個\e{ê}5{} 歐巴桑 去 美國 𨑨迌\ch{hh}it4{}-tho{ô}5{}，欲 去 便所 的\e{ê}5{} 時，因為 毋\m{m̄}7{} 捌{bat}字，煞 行 入去 查埔\查甫{po͘} 的\e{ê}0{} 彼 間，無偌久\無外久，一 個\e{ê}5{} '''阿督仔''' 行 入去，隨 擱 闖{chhoàng} 出來，一直 喝{hoah} 講：「I am sorry，I am sorry。」^尾 仔\%a{á}0{}，彼個\彼e{-ê}5{} 阿婆仔 行 出來 氣掇掇\氣c{-c}h{hh}u{ò}a3{}c{c}h{hh}u{ò}a3{} 講：「^夭壽 哦！一 個\e{ê}5{} '''阿督仔''' 真 無 禮貌，行 入來 人 的\e{ê}5{} 便所，猶閣\也{iá}擱 怪 人 門「抑{a̍h} 毋\m{m̄}7{} 鎖 %咧{leh}！」|There was an old granny who went to America on vacation. When it came time for her to go to the restroom, because she was illiterate, she ended up going into the men's room. Before long, a '''roundeye''' walked in, then quickly rushed out as he kept yelling, "I am sorry, I am sorry." Finally, the old lady came out, angrily saying, "Screw him! The '''roundeye''' is very rude. He barged into my bathroom, but he still blamed me, saying the door 'wasn't locked!' (''a̍h m̄ só--leh'', which sounds like "I am sorry")"|pagename=阿啄仔|source={{lang|zh|曹麗華}} (ed.), {{lang|zh|笑詼一則 抑m7鎖咧}}}}</nowiki>|nocat=1}}
+* {{demo2|<nowiki>{{zh-x|其 子 服 之，令 人 狂-'''狼''' 放-'''宕'''，故 名。|Its seeds, when ingested, will make one deranged (''kuang'''lang''''') and unrestrained (''fang'''dang'''''), hence the name.|ref=Bencao Gangmu|collapsed=y}}</nowiki>|compare=<nowiki>{{User:Benwing2/uxa|lzh-lit|其 子 服 之，令 人 狂-'''狼''' 放-'''宕'''，故 名。|Its seeds, when ingested, will make one deranged (''kuang'''lang''''') and unrestrained (''fang'''dang'''''), hence the name.|collapsed=y|source=The ''[[w:Compendium of Materia Medica|Compendium of Materia Medica]]'' [Bencao Gangmu], by [[w:Li Shizhen|Li Shizhen]], 1578 CE}}</nowiki>|nocat=1}}
+* {{demo2|<nowiki>{{zh-x|^陳'''塸{ōu}'''|the name of a place in [[Shanxi]]}}</nowiki>|compare=<nowiki>{{User:Benwing2/uxa|cmn|^陳'''塸{ōu}'''|the name of a place in [[Shanxi]]}}</nowiki>|nocat=1}}
+* {{demo2|<nowiki>{{zh-x|^'''𥔲'''嘉|the name of a place in [[Yunnan]]}}</nowiki>|compare=<nowiki>{{User:Benwing2/uxa|cmn|^'''𥔲'''嘉|the name of a place in [[Yunnan]]}}</nowiki>|nocat=1}}
+* {{demo2|<nowiki>{{zh-x|自私自利-性|(should not link to 自私自利)|pagename=自私自利}}</nowiki>|compare=<nowiki>{{User:Benwing2/uxa|cmn|自私自利-性|(should not link to 自私自利)|pagename=自私自利}}</nowiki>|nocat=1}}
+* {{demo2|<nowiki>{{zh-x|^第--一.^次.^世界.^大戰|World War I}}</nowiki>|compare=<nowiki>{{User:Benwing2/uxa|cmn|^第--一.^次.^世界.^大戰|World War I}}</nowiki>|nocat=1}}
+* {{demo2|<nowiki>{{zh-x|^歐--^美---^日--^韓|(should link to 歐美 and 日韓)}}</nowiki>|compare=<nowiki>{{User:Benwing2/uxa|cmn|^歐--^美---^日--^韓|(should link to 歐美 and 日韓)}}</nowiki>|nocat=1}}
+* {{demo2|<nowiki>{{zh-x|前---@^奧巴馬-粉|ex-'''Obama''' fan|pagename=奧巴馬}}</nowiki>|compare=<nowiki>{{User:Benwing2/uxa|cmn|前---@^奧巴馬-粉|ex-'''Obama''' fan|pagename=奧巴馬}}</nowiki>|nocat=1}}
+* {{demo2|<nowiki>{{zh-x|青-青|pretty|TW|pagename=青}}</nowiki>|compare=<nowiki>{{User:Benwing2/uxa|nan-hbl-TW|青-青|pretty|pagename=青}}</nowiki>|nocat=1}}
+* {{demo2|<nowiki>{{zh-x|裊裊\嫋嫋 兮 秋風，洞庭 波 兮 木葉 下。|The autumn's wind whirls and twirls; on {{w|Dongting Lake|Dongting}}'s waves fall the '''trees' leaves'''.|ref=Chuci|pagename=木葉}}</nowiki>|compare=<nowiki>{{User:Benwing2/uxa|lzh-cii|裊裊\嫋嫋 兮 秋風，洞庭 波 兮 木葉 下。|The autumn's wind whirls and twirls; on {{w|Dongting Lake|Dongting}}'s waves fall the '''trees' leaves'''.|pagename=木葉|source=The ''[[w:Chu Ci|Verses of Chu]]'', 4<sup>th</sup> century BCE – 2<sup>nd</sup> century CE}}</nowiki>|nocat=1}}
+* {{demo2|<nowiki>{{zh-x|詞語 詞語 詞語<br />另外 另外 另外。|Test for line-breaks.|pagename=木葉}}</nowiki>|compare=<nowiki>{{User:Benwing2/uxa|cmn|詞語 詞語 詞語<br />另外 另外 另外。|Test for line-breaks.|pagename=木葉}}</nowiki>|nocat=1}}
+* {{demo2|<nowiki>{{zh-x|詞語 詞語 詞語 <br/>另外\測試 另外 另外。|Test for line-breaks + alt-text.|pagename=木葉}}</nowiki>|compare=<nowiki>{{User:Benwing2/uxa|cmn|詞語 詞語 詞語 <br/>另外\測試 另外 另外。|Test for line-breaks + alt-text.|pagename=木葉}}</nowiki>|nocat=1}}
+* {{demo2|<nowiki>{{zh-x|乾[乾]道|ways of heaven; natural law|pagename=乾}}</nowiki>|compare=<nowiki>{{User:Benwing2/uxa|cmn|乾[乾]道|ways of heaven; natural law|pagename=乾}}</nowiki>|nocat=1}}
+* {{demo2|<nowiki>{{zh-x|安安{ān}安{ān}|安安{ān}安{ān}|pagename=乾}}</nowiki>|compare=<nowiki>{{User:Benwing2/uxa|cmn|安安{ān}安{ān}|安安{ān}安{ān}|pagename=乾}}</nowiki>|nocat=1}}
+* {{demo2|<nowiki>{{zh-x|子曰：「甲。」子曰：「乙。」<br />子曰：「丙。」子曰：「丁。」|Test for capitalisation.|pagename=木葉}}</nowiki>|compare=<nowiki>{{User:Benwing2/uxa|cmn|子曰：「甲。」子曰：「乙。」<br />子曰：「丙。」子曰：「丁。」|Test for capitalisation.|pagename=木葉}}</nowiki>|nocat=1}}
+* {{demo2|<nowiki>{{zh-q|我 '''發\𭛁[发]{faat3}''' 起「'''啷{long4-1}嚟{lai6-2}'''」　會 將 你 墊{zin3}屍底|If I '''get mad''', you'll be six feet under|C}}</nowiki>|compare=<nowiki>{{User:Benwing2/quote|yue|我 '''發\𭛁[发]{faat3}''' 起「'''啷{long4-1}嚟{lai6-2}'''」　會 將 你 墊{zin3}屍底|If I '''get mad''', you'll be six feet under}}</nowiki>|nocat=1}}
+
+== Additional patch 6b tests ==
+=== Collocations and language dispatch ===
+* Collocations (multiline, inline and automatic):
+{{demo2|<nowiki>{{zh-co|'''學習''' 中文|to learn Chinese}}</nowiki>|compare=<nowiki>{{User:Benwing2/co|cmn|'''學習''' 中文|to learn Chinese}}</nowiki>|nocat=1}}
+{{demo2|<nowiki>{{zh-co|'''學習''' 中文|to learn Chinese}}</nowiki>|compare=<nowiki>{{User:Benwing2/coi|cmn|'''學習''' 中文|to learn Chinese}}</nowiki>|nocat=1}}
+{{demo2|<nowiki>{{zh-co|'''學習''' 中文|to learn Chinese}}</nowiki>|compare=<nowiki>{{User:Benwing2/coa|cmn|'''學習''' 中文|to learn Chinese}}</nowiki>|nocat=1}}
+* Chinese code (default Mandarin pronunciation):
+{{demo2|<nowiki>{{zh-x|這個 是 一 個 測試。|This is a test.}}</nowiki>|compare=<nowiki>{{User:Benwing2/uxa|zh|這個 是 一 個 測試。|This is a test.}}</nowiki>|nocat=1}}
+* Classical Chinese:
+{{demo2|<nowiki>{{zh-q|學 而 時 習 之，不 亦 說{yuè} 乎？|Is it not a pleasure to learn and practise?|CL}}</nowiki>|compare=<nowiki>{{User:Benwing2/quote|lzh|學 而 時 習 之，不 亦 說{yuè} 乎？|Is it not a pleasure to learn and practise?}}</nowiki>|nocat=1}}
+* Wu (manual transliteration suppressed to exercise text handling independently):
+{{demo2|<nowiki>{{zh-x|上海 話|Shanghainese|SH|tr=-}}</nowiki>|compare=<nowiki>{{User:Benwing2/uxa|wuu-sha|上海 話|Shanghainese|tr=-}}</nowiki>|nocat=1}}
+* Cantonese manual tone formatting:
+{{demo2|<nowiki>{{zh-x|唔好 摸 啲 老鼠 啦，'''佢哋''' 污糟 邋遢。|Don't touch the rats; '''they''' are extremely dirty.|C-GZ|tr=m4 hou2 mo2 di1 lou5 syu2 laa3, '''keoi5 dei6''' wu1 zou1 laat6 taat3.}}</nowiki>|compare=<nowiki>{{User:Benwing2/uxa|yue-gua|唔好 摸 啲 老鼠 啦，'''佢哋''' 污糟 邋遢。|Don't touch the rats; '''they''' are extremely dirty.|tr=m4 hou2 mo2 di1 lou5 syu2 laa3, '''keoi5 dei6''' wu1 zou1 laat6 taat3.}}</nowiki>|nocat=1}}
+
+=== Escape and ordinary generic formatting ===
+* Only a leading exclamation mark invokes the bypass. These should match:
+{{demo2|<nowiki>{{ux|cmn|[[學習]] @中文|to learn Chinese|tr=-}}</nowiki>|compare=<nowiki>{{User:Benwing2/ux|cmn|![[學習]] @中文|to learn Chinese|tr=-}}</nowiki>|nocat=1}}
+* Suppressed transliteration (still convert scripts and link):
+{{demo2|<nowiki>{{zh-x|這個 是 一 個 測試。|This is a test.|tr=-}}</nowiki>|compare=<nowiki>{{User:Benwing2/uxa|cmn|這個 是 一 個 測試。|This is a test.|tr=-}}</nowiki>|nocat=1}}
+* Original text handled by its own language:
+{{User:Benwing2/uxa|en|This is a test.|origlang=cmn|orig=這個 是 一 個 測試。|collapsed=y|nocat=1}}
+* Generic normalization remains separate from automatically generated script variants:
+{{User:Benwing2/uxa|cmn|'''學習''' 中文|to learn Chinese|norm=學習中文|nocat=1}}
+
+=== Collapse tests ===
+* Collapsed in all three layouts: primary text/translation/footer visible; annotation, simplified, romanization and source hidden. The red rule should remain after expansion.
+: {{User:Benwing2/ux|cmn|這個 是 一 個 測試。|This is a test.|source=Test source|footer=Test footer|collapsed=y|nocat=1}}
+: {{User:Benwing2/uxa|cmn|這個 是 一 個 測試。|This is a test.|source=Test source|footer=Test footer|collapsed=y|nocat=1}}
+: {{User:Benwing2/uxi|cmn|這個 是 一 個 測試。|This is a test.|source=Test source|footer=Test footer|collapsed=y|nocat=1}}
+* Primary annotation is the only hidden detail (no second script form or tr):
+: {{User:Benwing2/ux|cmn|人|person|tr=-|collapsed=y|nocat=1}}
+* Closing bracket, hidden final source:
+: [{{User:Benwing2/uxa|cmn|這個 是 一 個 測試。|This is a test.|source=Test source|brackets=y|collapsed=y|nocat=1}}
+* Closing bracket, visible final footer:
+: [{{User:Benwing2/uxa|cmn|這個 是 一 個 測試。|This is a test.|source=Test source|footer=Test footer|brackets=y|collapsed=y|nocat=1}}
+* No hidden details: no toggle or red rule.
+: {{User:Benwing2/ux|en|This is a test.|collapsed=y|nocat=1}}
+
+=== Non-Chinese regression tests ===
+{{demo2|<nowiki>{{uxa|en|a '''hard''' problem;&emsp; a '''hard''' question;&emsp; a '''hard''' topic}}</nowiki>|compare_sandbox=User:Benwing2/uxa|nocat=1}}
+{{demo2|<nowiki>{{ux|ru|Мо́жете стоя́ть в любо́й са́мой жа́лкой по́зе.|source=Evgeny Shvarts, ''Тень (Shadow)''|You can stand at any position most miserable.}}</nowiki>|compare_sandbox=User:Benwing2/ux|nocat=1}}
+{{demo2|<nowiki>{{uxi|ru|Мо́жете стоя́ть в любо́й са́мой жа́лкой по́зе.|source=Evgeny Shvarts, ''Тень (Shadow)''|You can stand at any position most miserable.}}</nowiki>|compare_sandbox=User:Benwing2/uxi|nocat=1}}
+* New behavior for generic collapse (source hidden; footer visible):
+: {{User:Benwing2/uxa|ru|Это '''книга'''.|This is a '''book'''.|source=Test source|footer=Test footer|collapsed=y|nocat=1}}
+
+== Square-bracket comparison tests ==
+The nine original square-bracket tests, with their displayed input encoded using HTML entities rather than nested nowiki tags. Test 5 retains the original discrepancy between the input and displayed description.
+
+{{demo2|<nowiki>{{zh-x|我 說 [[一 不 做，二 不 休]]。|<code>我 說 &#91;&#91;一 不 做，二 不 休&#93;&#93;。</code>}}</nowiki>|compare=<nowiki>{{User:Benwing2/uxa|cmn|我 說 [[一 不 做，二 不 休]]。|<code>我 說 &#91;&#91;一 不 做，二 不 休&#93;&#93;。</code>}}</nowiki>|nocat=1}}
+
+{{demo2|<nowiki>{{zh-x|我 說 [[一.不-做，二--不---休]]。|<code>我 說 &#91;&#91;一.不-做，二--不---休&#93;&#93;。</code>}}</nowiki>|compare=<nowiki>{{User:Benwing2/uxa|cmn|我 說 [[一.不-做，二--不---休]]。|<code>我 說 &#91;&#91;一.不-做，二--不---休&#93;&#93;。</code>}}</nowiki>|nocat=1}}
+
+{{demo2|<nowiki>{{zh-x|我 說 [[一[三] 不 做[五]{liù}，^二 不 休[四]]]。|<code>我 說 &#91;&#91;一&#91;三&#93; 不 做&#91;五&#93;&#123;liù&#125;，^二 不 休&#91;四&#93;&#93;&#93;。</code>}}</nowiki>|compare=<nowiki>{{User:Benwing2/uxa|cmn|我 說 [[一[三] 不 做[五]{liù}，^二 不 休[四]]]。|<code>我 說 &#91;&#91;一&#91;三&#93; 不 做&#91;五&#93;&#123;liù&#125;，^二 不 休&#91;四&#93;&#93;&#93;。</code>}}</nowiki>|nocat=1}}
+
+{{demo2|<nowiki>{{zh-x|我 說 [[一 不 做，@二 不 休]]。|<code>我 說 &#91;&#91;一 不 做，@二 不 休&#93;&#93;。</code>}}</nowiki>|compare=<nowiki>{{User:Benwing2/uxa|cmn|我 說 [[一 不 做，@二 不 休]]。|<code>我 說 &#91;&#91;一 不 做，@二 不 休&#93;&#93;。</code>}}</nowiki>|nocat=1}}
+
+{{demo2|<nowiki>{{zh-x|我 說 [[一 不 做，二 不 休\上.大-人--孔---乙己]]。|<code>我 說 &#91;&#91;一 不 做，@二 不 休\上.大-人--孔---乙己&#93;&#93;。</code>}}</nowiki>|compare=<nowiki>{{User:Benwing2/uxa|cmn|我 說 [[一 不 做，二 不 休\上.大-人--孔---乙己]]。|<code>我 說 &#91;&#91;一 不 做，@二 不 休\上.大-人--孔---乙己&#93;&#93;。</code>}}</nowiki>|nocat=1}}
+
+{{demo2|<nowiki>{{zh-x|我 說 [[一 不 做，二 不~休]]。|<code>我 說 &#91;&#91;一 不 做，二 不~休&#93;&#93;。</code>|MN}}</nowiki>|compare=<nowiki>{{User:Benwing2/uxa|nan-hbl|我 說 [[一 不 做，二 不~休]]。|<code>我 說 &#91;&#91;一 不 做，二 不~休&#93;&#93;。</code>}}</nowiki>|nocat=1}}
+
+{{demo2|<nowiki>{{zh-x|我 說[話][[一 不 做，二 不 休]]。|<code>我 說&#91;話&#93;&#91;&#91;一 不 做，二 不 休&#93;&#93;。</code>}}</nowiki>|compare=<nowiki>{{User:Benwing2/uxa|cmn|我 說[話][[一 不 做，二 不 休]]。|<code>我 說&#91;話&#93;&#91;&#91;一 不 做，二 不 休&#93;&#93;。</code>}}</nowiki>|nocat=1}}
+
+{{demo2|<nowiki>{{zh-x|我 說 [[一 不 做，二 不 休]]。|<code>我 說 &#91;&#91;一 不 做，二 不 休&#93;&#93;。&#124;pagename=不</code>|pagename=不}}</nowiki>|compare=<nowiki>{{User:Benwing2/uxa|cmn|我 說 [[一 不 做，二 不 休]]。|<code>我 說 &#91;&#91;一 不 做，二 不 休&#93;&#93;。&#124;pagename=不</code>|pagename=不}}</nowiki>|nocat=1}}
+
+{{demo2|<nowiki>{{zh-x|我 說 [[一 不 做，二 不 休]]。|<code>我 說 &#91;&#91;一 不 做，二 不 休&#93;&#93;。&#124;pagename=一不做，二不休</code>|pagename=一不做，二不休}}</nowiki>|compare=<nowiki>{{User:Benwing2/uxa|cmn|我 說 [[一 不 做，二 不 休]]。|<code>我 說 &#91;&#91;一 不 做，二 不 休&#93;&#93;。&#124;pagename=一不做，二不休</code>|pagename=一不做，二不休}}</nowiki>|nocat=1}}
+
+== Annotation layout tests ==
+=== Standard Mandarin, identical scripts ===
+{{demo2|<nowiki>{{zh-x|甲|first}}</nowiki>|compare=<nowiki>{{User:Benwing2/uxi|cmn|甲|first}}</nowiki>|nocat=1}}
+{{demo2|<nowiki>{{User:Benwing2/uxi|cmn|甲|first}}</nowiki>|compare=<nowiki>{{User:Benwing2/ux|cmn|甲|first}}</nowiki>|nocat=1}}
+=== Standard Mandarin, distinct scripts ===
+{{demo2|<nowiki>{{User:Benwing2/uxi|cmn|詞語|word}}</nowiki>|compare=<nowiki>{{User:Benwing2/uxa|cmn|詞語|word}}</nowiki>|nocat=1}}
+{{demo2|<nowiki>{{User:Benwing2/ux|cmn|詞語|word}}</nowiki>|compare=<nowiki>{{User:Benwing2/uxa|cmn|詞語|word}}</nowiki>|nocat=1}}
+=== Cantonese and nonstandard Mandarin ===
+{{demo2|<nowiki>{{User:Benwing2/uxi|yue|測 試|test}}</nowiki>|compare=<nowiki>{{User:Benwing2/ux|yue|測 試|test}}</nowiki>|nocat=1}}
+{{demo2|<nowiki>{{User:Benwing2/uxi|cmn-TW|詞語|word}}</nowiki>|compare=<nowiki>{{User:Benwing2/ux|cmn-TW|詞語|word}}</nowiki>|nocat=1}}
+=== Collapsing and automatic layout ===
+{{demo2|<nowiki>{{User:Benwing2/uxa|cmn|詞語|word|collapsed=y}}</nowiki>|compare=<nowiki>{{User:Benwing2/uxa|yue|測 試|test|collapsed=y}}</nowiki>|nocat=1}}
