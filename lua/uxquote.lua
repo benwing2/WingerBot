@@ -188,8 +188,8 @@ On output, return an object with four fields, each a list of formatted text obje
 * `norm`: Formatted normalized version of uxquote.
 Each object has a `text` field containing the formatted text and a `lang` field containing the language object.
 Primary and normalized text objects also have a `sc` field containing the script object. Layout information such as
-separators and indentation is not part of these objects. Only the formatted list currently supports multiple objects. An optional annotation field identifies the
-script, variety or romanization system.
+separators and indentation is not part of these objects. Only the formatted list currently supports multiple objects.
+The caller of this function attaches the optional annotation, inline_annotation and multiline_annotation fields.
 ]=]
 local function process_single_text(data)
 	local lang = data.lang
@@ -392,6 +392,18 @@ local function text_list(value, field)
 	return value
 end
 
+-- The three annotation fields share the same fallback rules. In particular,
+-- false is an explicit override, not an absent value.
+local function copy_annotations(source, dest)
+	for _, field in ipairs{"annotation", "inline_annotation", "multiline_annotation"} do
+		local value = source[field]
+		if value ~= nil and value ~= false and type(value) ~= "string" then
+			error(field .. " must be a string or false")
+		end
+		dest[field] = value
+	end
+end
+
 -- Exact language and nearest parent take precedence over family fallbacks.
 -- A false language entry explicitly disables inherited processing.
 local function get_processor(lang)
@@ -458,9 +470,11 @@ local function process_uxquote_text(group, context, prefix)
 			d.nocat = true
 		end
 		local obj = process_single_text(d)
-		obj.formatted[1].annotation = item.annotation
+		copy_annotations(item, obj.formatted[1])
 		for _, pair in ipairs{{obj.tr, trs}, {obj.ts, tss}, {obj.norm, norms}} do
-			if pair[1][1] and pair[2][1] then pair[1][1].annotation = pair[2][1].annotation end
+			if pair[1][1] and pair[2][1] then
+				copy_annotations(pair[2][1], pair[1][1])
+			end
 		end
 		return obj
 	end
@@ -472,6 +486,89 @@ local function process_uxquote_text(group, context, prefix)
 	return obj
 end
 
+
+-- An independent intrinsic-width measurement is needed for CSS size queries:
+-- the visible example cannot both size its own query container and depend on
+-- that container's size. Only repeat simple inline markup; arbitrary wikitext
+-- must not be expanded a second time. Unsafe inputs fall back to multiline.
+local measure_tags = {
+	span = true, div = true, dl = true, dd = true, b = true, i = true, em = true,
+	strong = true, small = true, sup = true, sub = true, code = true, s = true,
+	u = true, abbr = true,
+}
+local measure_namespaces = {
+	w = true, wikipedia = true, appendix = true, template = true,
+	wiktionary = true, help = true, thesaurus = true,
+}
+
+local nowiki_strip_marker_pattern = "\127'\"`UNIQ%-%-nowiki%-" .. ("[%dA-Fa-f]"):rep(8) .. "%-QINU`\"'\127"
+
+local function safe_measurement(text)
+	-- Leave nowiki strip markers intact: unstripping and re-parsing them could
+	-- turn literal brackets or braces into active wikitext. Other extension
+	-- strip markers (notably references) cannot safely be repeated.
+	local check = text:gsub(nowiki_strip_marker_pattern, "")
+	if check:find("[\r\n]") then return nil, "newline" end
+	if check:find("\127", 1, true) then return nil, "non-nowiki-strip-marker" end
+	if check:find("{{", 1, true) or check:find("}}", 1, true) then return nil, "literal-double-braces" end
+	if check:find("__[%a_]+__") then return nil, "magic-word" end
+	local reason, stack = nil, {}
+	local function reject(why)
+		reason = reason or why
+	end
+	local rest = check:gsub("<([^<>]+)>", function(tag)
+		local closing, name, attrs = tag:match("^(/?)([%a]+)(.*)$")
+		if not name or not measure_tags[name:lower()] then
+			reject("unsupported-tag")
+			return ""
+		end
+		name = name:lower()
+		if closing == "/" then
+			if attrs:find("%S") or stack[#stack] ~= name then
+				reject("mismatched-closing-tag")
+			else
+				stack[#stack] = nil
+			end
+			return ""
+		end
+		stack[#stack + 1] = name
+		-- Only attributes which cannot create IDs, references or interactive
+		-- elements. Restrict inline styles to the known <sic> and {{temp}} formatting.
+		while attrs:find("%S") do
+			local key, value, tail = attrs:match('^%s+([%w%-]+)%s*=%s*"([^"]*)"(.*)$')
+			if not key or value:find("[<>{}%[%]\127]") or not (key == "class" or key == "lang" or key == "dir" or
+				key == "title" or key == "data-sep" or key == "data-close" or
+				key == "style" and (value == "font-style:normal" or value == "white-space:pre-wrap")) then
+				reject("unsupported-attribute-or-value")
+				break
+			end
+			-- Do not copy gadget controls, even if embedded in otherwise safe HTML.
+			if key == "class" and (value:find("vsHide", 1, true) or value:find("vsShow", 1, true) or
+				value:find("vsSwitcher", 1, true) or value:find("vsToggleElement", 1, true) or
+				value:find("NavFrame", 1, true) or value:find("NavToggle", 1, true)) then
+				reject("gadget-control")
+			end
+			attrs = tail
+		end
+		return ""
+	end)
+	if reason then return nil, reason end
+	if stack[1] then return nil, "unclosed-tag" end
+	if rest:find("[<>]") then return nil, "unparsed-angle-bracket" end
+	-- Ordinary internal links may be repeated in a hidden measurement. Do
+	-- not repeat files, category membership, interlanguage links or numbered
+	-- external links. Reject nested or unmatched wikilinks conservatively.
+	rest = rest:gsub("%[%[([^%[%]]+)%]%]", function(link)
+		local target = link:match("^[^|]+") or ""
+		local ns = target:match("^%s*:?%s*([^:]+):")
+		if ns and not measure_namespaces[ns:lower()] then reject("unsupported-link-namespace") end
+		return ""
+	end)
+	if reason then return nil, reason end
+	if rest:find("[[", 1, true) or rest:find("]]", 1, true) then return nil, "unparsed-wikilink" end
+	if rest:find("%[%s*[%a][%w+.-]*:") or rest:find("%[%s*//") then return nil, "possible-external-link" end
+	return text
+end
 
 local function format_audio(audio)
 	if audio then
@@ -489,8 +586,12 @@ Format a uxquote (usex, quotation or collocation). Implementation of {{tl|ux}}~{
 
 Takes a data object with lang, optional termlang, and text, tr, ts, norm, t and lit.
 Each content field accepts a string or a dense list of objects with a text field.
-Primary text objects support sc, annotation, url, urlparam, subst, q, qq, l, ll, refs and addl.
-Normalization supports sc (including "auto"), url, urlparam and annotation; tr and ts support annotation.
+Primary text objects support sc, url, urlparam, subst, q, qq, l, ll, refs and addl.
+Normalization supports sc (including "auto"), url and urlparam. Primary text, normalization, tr and ts objects
+(including their counterparts in orig) all support annotation, inline_annotation and multiline_annotation.
+Each annotation field accepts a string or false. The layout-specific fields override annotation when non-nil;
+false or an empty string suppresses the annotation. Automatic layout can render both alternatives for selection
+by the layout enhancement; explicit layouts render only the applicable annotation.
 Translation and literal translation support url and urlparam. Multiple primary texts are supported;
 other lists currently accept at most one object. Missing tr requests automatic transliteration; "-" suppresses it.
 orig is an optional group with lang, text, tr, ts and norm. Other example-wide fields are inline, quote,
@@ -564,171 +665,230 @@ function export.format_uxquote(data)
 
 	local layout = data.inline == "auto" and "auto" or data.inline and "inline" or "multiline"
 
-	local collapsing = false
-	local function annotated_text(item, hide_annotation)
-		if not item.annotation or item.annotation == "" then
-			return item.text
-		end
-		local annotation = " " .. span("usex-annotation", "&#91;" .. item.annotation .. "&#93;")
-		if hide_annotation and data.collapsed then
-			collapsing = true
-			annotation = span("vsHide", annotation)
-		end
-		return item.text .. annotation
-	end
-
-	local function annotation_lines(obj)
-		local lines = {}
-		for _, norm in ipairs(obj.norm) do
-			insert(lines, {text = annotated_text(norm), sep = "space", collapsible = true})
-		end
-		for _, tr in ipairs(obj.tr) do
-			insert(lines, {text = annotated_text(tr), sep = "dash", collapsible = true})
-		end
-		for _, ts in ipairs(obj.ts) do
-			insert(lines, {text = annotated_text(ts), sep = obj.tr[1] and "space" or "dash", collapsible = true})
-		end
-		return lines
-	end
-
-	local out_lines = {}
-	local function insline(line)
-		insert(out_lines, line)
-	end
-	for i = 2, #uxquote_obj.formatted do
-		insline {text = annotated_text(uxquote_obj.formatted[i]), sep = "slash", primary_variant = true, collapsible = true}
-	end
-	for _, line in ipairs(annotation_lines(uxquote_obj)) do
-		insline(line)
-	end
-	if orig_obj then
-		for i, item in ipairs(orig_obj.formatted) do
-			insline {
-				text = (i == 1 and "[" .. original_text or "") .. annotated_text(item, i == 1) ..
-					(i == #orig_obj.formatted and "]" or ""),
-				sep = i == 1 and "open" or "slash",
-				collapsible = i > 1,
-			}
-		end
-		local orig_last = out_lines[#out_lines]
-		local orig_first = out_lines[#out_lines - #orig_obj.formatted + 1]
-		local orig_lines = annotation_lines(orig_obj)
-		if orig_lines[1] then
-			insline {sublines = orig_lines, collapsible = true}
-		end
-		out_lines[#out_lines].close = "paren"
-		if data.collapsed then
-			if orig_first ~= orig_last then
-				orig_first.text = orig_first.text .. span("vsShow", "]")
+	local function render(measuring)
+		local collapsing = false
+		local layout_annotations = false
+		local function annotated_text(item, hide_annotation)
+			local inline_annotation = item.inline_annotation
+			if inline_annotation == nil then
+				inline_annotation = item.annotation
 			end
-			if orig_first ~= out_lines[#out_lines] and layout ~= "multiline" then
-				orig_first.text = orig_first.text .. span("vsShow", span("usex-collapsed-paren", ")"))
+			local multiline_annotation = item.multiline_annotation
+			if multiline_annotation == nil then
+				multiline_annotation = item.annotation
 			end
+			-- Normalize all ways of suppressing an annotation, so that equivalent
+			-- inline/multiline values don't generate redundant spans.
+			if inline_annotation == "" then inline_annotation = nil end
+			if multiline_annotation == "" then multiline_annotation = nil end
+			inline_annotation = inline_annotation or nil
+			multiline_annotation = multiline_annotation or nil
+
+			local function format_annotation(value, class)
+				if not value then return "" end
+				local text = "&#91;" .. value .. "&#93;"
+				if class then
+					-- Keep the leading space inside the layout-dependent span so
+					-- that it too disappears when the span is hidden.
+					return span("usex-annotation " .. class, " " .. text)
+				end
+				return " " .. span("usex-annotation", text)
+			end
+
+			local annotation
+			if layout == "inline" then
+				annotation = format_annotation(inline_annotation)
+			elseif layout == "multiline" or inline_annotation == multiline_annotation then
+				annotation = format_annotation(multiline_annotation)
+			elseif measuring then
+				-- Use the same span and leading-space typography as the live
+				-- inline form. The measurement contains no multiline labels.
+				annotation = format_annotation(inline_annotation, "usex-inline-annotation")
+			else
+				layout_annotations = true
+				annotation = format_annotation(inline_annotation, "usex-inline-annotation") ..
+					format_annotation(multiline_annotation, "usex-multiline-annotation")
+			end
+			if annotation ~= "" and hide_annotation and data.collapsed then
+				collapsing = true
+				annotation = span("vsHide", annotation)
+			end
+			return item.text .. annotation
 		end
-	end
-	if translation then
-		if layout ~= "inline" then
-			translation = translation .. format_url(translationurl, translationurlparam or "translationurl")
+
+		local function annotation_lines(obj)
+			local lines = {}
+			for _, norm in ipairs(obj.norm) do
+				insert(lines, {text = annotated_text(norm), sep = "space", collapsible = true})
+			end
+			for _, tr in ipairs(obj.tr) do
+				insert(lines, {text = annotated_text(tr), sep = "dash", collapsible = true})
+			end
+			for _, ts in ipairs(obj.ts) do
+				insert(lines, {text = annotated_text(ts), sep = obj.tr[1] and "space" or "dash", collapsible = true})
+			end
+			return lines
 		end
-		insline {text = translation, sep = "dash"}
-	end
-	if lit then
-		insline {text = lit, sep = "space"}
-	end
-	local source_footer = {}
-	if source then
-		insert(source_footer, {text = source, sep = "space", collapsible = true})
-	end
-	if footer then
-		insert(source_footer, {text = footer, sep = "space"})
-	end
-	if source_footer[1] and (uxquote_obj.tr[1] or uxquote_obj.ts[1] or uxquote_obj.norm[1] or translation or lit) then
-		insline {sublines = source_footer, collapsible = not footer}
-	else
-		for _, line in ipairs(source_footer) do
+
+		local out_lines = {}
+		local function insline(line)
+			insert(out_lines, line)
+		end
+		for i = 2, #uxquote_obj.formatted do
+			insline {text = annotated_text(uxquote_obj.formatted[i]), sep = "slash", primary_variant = true, collapsible = true}
+		end
+		for _, line in ipairs(annotation_lines(uxquote_obj)) do
 			insline(line)
 		end
-	end
-
-	local function has_collapsible(lines)
-		for _, line in ipairs(lines) do
-			if line.collapsible or line.sublines and has_collapsible(line.sublines) then
-				return true
+		if orig_obj then
+			for i, item in ipairs(orig_obj.formatted) do
+				insline {
+					text = (i == 1 and "[" .. original_text or "") .. annotated_text(item, i == 1) ..
+						(i == #orig_obj.formatted and "]" or ""),
+					sep = i == 1 and "open" or "slash",
+					collapsible = i > 1,
+				}
+			end
+			local orig_last = out_lines[#out_lines]
+			local orig_first = out_lines[#out_lines - #orig_obj.formatted + 1]
+			local orig_lines = annotation_lines(orig_obj)
+			if orig_lines[1] then
+				insline {sublines = orig_lines, collapsible = true}
+			end
+			out_lines[#out_lines].close = "paren"
+			if data.collapsed then
+				if orig_first ~= orig_last then
+					orig_first.text = orig_first.text .. span("vsShow", "]")
+				end
+				if orig_first ~= out_lines[#out_lines] and layout ~= "multiline" then
+					orig_first.text = orig_first.text .. span("vsShow", span("usex-collapsed-paren", ")"))
+				end
 			end
 		end
-		return false
-	end
-
-	-- Find the final visible leaf even in a group with a hidden source and
-	-- a visible footer, or with no visible detail lines at all.
-	local function last_line(lines, visible_only)
-		for i = #lines, 1, -1 do
-			local line = lines[i]
-			if not visible_only or not line.collapsible then
-				if not line.sublines then return line end
-				local leaf = last_line(line.sublines, visible_only)
-				if leaf then return leaf end
+		if translation then
+			local rendered_translation = translation
+			if layout ~= "inline" then
+				rendered_translation = rendered_translation .. format_url(translationurl, translationurlparam or "translationurl")
+			end
+			insline {text = rendered_translation, sep = "dash"}
+		end
+		if lit then
+			insline {text = lit, sep = "space"}
+		end
+		local source_footer = {}
+		if source then
+			insert(source_footer, {text = source, sep = "space", collapsible = true})
+		end
+		if footer then
+			insert(source_footer, {text = footer, sep = "space"})
+		end
+		if source_footer[1] and (uxquote_obj.tr[1] or uxquote_obj.ts[1] or uxquote_obj.norm[1] or translation or lit) then
+			insline {sublines = source_footer, collapsible = not footer}
+		else
+			for _, line in ipairs(source_footer) do
+				insline(line)
 			end
 		end
-	end
 
-	if data.collapsed and has_collapsible(out_lines) then
-		collapsing = true
-	end
-
-	local block = layout ~= "inline"
-	local format_lines
-
-	local function format_line(line, bracket, ancestor_hidden)
-		local hidden = collapsing and line.collapsible
-		local hidden_class = hidden and not ancestor_hidden and " vsHide" or ""
-		local content = line.text and span(layout_classes.text, line.text .. (line.collapsed_bracket or "") .. bracket) or
-			format_lines(line.sublines, bracket, ancestor_hidden or hidden)
-		if block then
-			return ('<dd class="%s"%s%s>%s</dd>'):format(layout_classes.line .. (line.primary_variant and " usex-primary-variant" or "") .. hidden_class,
-				line.sep and (' data-sep="%s"'):format(line.sep) or "",
-				line.close and (' data-close="%s"'):format(line.close) or "", content)
+		local function has_collapsible(lines)
+			for _, line in ipairs(lines) do
+				if line.collapsible or line.sublines and has_collapsible(line.sublines) then
+					return true
+				end
+			end
+			return false
 		end
-		return span(layout_classes.line .. hidden_class, (line.sep and span(layout_classes.sep, separators[line.sep]) or "") ..
-			content .. (line.close and span(layout_classes.sep, separators[line.close]) or ""))
-	end
 
-	function format_lines(lines, bracket, ancestor_hidden)
-		local result = {}
-		for i, line in ipairs(lines) do
-			result[i] = format_line(line, i == #lines and bracket or "", ancestor_hidden)
-		end
-		return wrap(block and "dl" or "span", layout_classes.lines, concat(result))
-	end
-
-	local text = annotated_text(uxquote_obj.formatted[1], true) .. format_audio(audio)
-	local bracket = data.brackets and span((quote and "quote" or "cite") .. "-mention-brac", "]") or ""
-	if collapsing then
-		-- The ordinary closing bracket stays on the final line when expanded.
-		-- Supply a second, collapsed-only bracket on the last visible line if needed.
-		local last_visible = last_line(out_lines, true)
-		if bracket ~= "" and last_visible ~= last_line(out_lines, false) then
-			local fallback = span("vsShow", bracket)
-			if last_visible then
-				last_visible.collapsed_bracket = fallback
-			else
-				text = text .. fallback
+		-- Find the final visible leaf even in a group with a hidden source and
+		-- a visible footer, or with no visible detail lines at all.
+		local function last_line(lines, visible_only)
+			for i = #lines, 1, -1 do
+				local line = lines[i]
+				if not visible_only or not line.collapsible then
+					if not line.sublines then return line end
+					local leaf = last_line(line.sublines, visible_only)
+					if leaf then return leaf end
+				end
 			end
 		end
-		text = text .. span("vsToggleElement usex-details-toggle", "")
-	end
-	local result = out_lines[1] and span(layout_classes.text, text) .. format_lines(out_lines, bracket) or
-		span(layout_classes.text, text .. bracket)
 
-	local class = (quote and css_classes.container_quotation or css_classes.container_ux) .. " usex-" .. layout
-	if data.class then
-		class = class .. " " .. data.class
+		if data.collapsed and has_collapsible(out_lines) then
+			collapsing = true
+		end
+
+		local block = layout ~= "inline"
+		local format_lines
+
+		local function format_line(line, bracket, ancestor_hidden)
+			local hidden = collapsing and line.collapsible
+			local hidden_class = hidden and not ancestor_hidden and " vsHide" or ""
+			local content = line.text and span(layout_classes.text, line.text .. (line.collapsed_bracket or "") .. bracket) or
+				format_lines(line.sublines, bracket, ancestor_hidden or hidden)
+			if block then
+				return ('<dd class="%s"%s%s>%s</dd>'):format(layout_classes.line .. (line.primary_variant and " usex-primary-variant" or "") .. hidden_class,
+					line.sep and (' data-sep="%s"'):format(line.sep) or "",
+					line.close and (' data-close="%s"'):format(line.close) or "", content)
+			end
+			return span(layout_classes.line .. hidden_class, (line.sep and span(layout_classes.sep, separators[line.sep]) or "") ..
+				content .. (line.close and span(layout_classes.sep, separators[line.close]) or ""))
+		end
+
+		function format_lines(lines, bracket, ancestor_hidden)
+			local result = {}
+			for i, line in ipairs(lines) do
+				result[i] = format_line(line, i == #lines and bracket or "", ancestor_hidden)
+			end
+			return wrap(block and "dl" or "span", layout_classes.lines, concat(result))
+		end
+
+		local text = annotated_text(uxquote_obj.formatted[1], true) .. format_audio(audio)
+		local bracket = data.brackets and span((quote and "quote" or "cite") .. "-mention-brac", "]") or ""
+		if collapsing then
+			-- The ordinary closing bracket stays on the final line when expanded.
+			-- Supply a second, collapsed-only bracket on the last visible line if needed.
+			local last_visible = last_line(out_lines, true)
+			if bracket ~= "" and last_visible ~= last_line(out_lines, false) then
+				local fallback = span("vsShow", bracket)
+				if last_visible then
+					last_visible.collapsed_bracket = fallback
+				else
+					text = text .. fallback
+				end
+			end
+			text = text .. span("vsToggleElement usex-details-toggle", "")
+		end
+		local result = out_lines[1] and span(layout_classes.text, text) .. format_lines(out_lines, bracket) or
+			span(layout_classes.text, text .. bracket)
+
+		if measuring then return result end
+
+		local class = (quote and css_classes.container_quotation or css_classes.container_ux) .. " usex-" .. layout
+		if layout_annotations then
+			class = class .. " usex-layout-annotations"
+		end
+		if data.class then
+			class = class .. " " .. data.class
+		end
+		if collapsing then
+			result = ('<%s class="%s usex-collapsible vsSwitcher" data-toggle-category="example-details">%s</%s>'):format(
+				block and "div" or "span", class, result, block and "div" or "span")
+		else
+			result = (block and div or span)(class, result)
+		end
+		return result, layout_annotations, collapsing
 	end
-	if collapsing then
-		result = ('<%s class="%s usex-collapsible vsSwitcher" data-toggle-category="example-details">%s</%s>'):format(
-			block and "div" or "span", class, result, block and "div" or "span")
-	else
-		result = (block and div or span)(class, result)
+
+	local result, layout_annotations, collapsing = render(false)
+	if layout == "auto" and layout_annotations and not collapsing and not data.class and not audio then
+		local measurement, reason = safe_measurement(render(true))
+		if measurement then
+			result = div("usex-auto-measured",
+				'<div class="usex-auto usex-auto-measure" aria-hidden="true" style="display:none">' .. measurement .. "</div>" ..
+				div("usex-auto-query", result))
+		else
+			-- Temporary diagnostic: only fixed reason strings, never caller text.
+			result = result:gsub("^<div ", '<div data-usex-measure-rejected="' .. reason .. '" ', 1)
+		end
 	end
 	return result .. require(utilities_module).format_categories(categories, lang, sortkey)
 end
