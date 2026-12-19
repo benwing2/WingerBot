@@ -25,10 +25,13 @@ local uxquote_data_module = "Module:User:Benwing2/uxquote/data"
 
 local m_str_utils = require(string_utilities_module)
 
-local rsubn = m_str_utils.gsub
-local rsplit = m_str_utils.split
-local rfind = m_str_utils.find
+local ugsub = m_str_utils.gsub
+local usplit = m_str_utils.split
+local ufind = m_str_utils.find
 local uupper = m_str_utils.upper
+
+local concat = table.concat
+local insert = table.insert
 
 local translit_data = mw.loadData("Module:transliteration/data")
 local needs_translit = translit_data[1]
@@ -83,13 +86,6 @@ local function track(page, code)
 end
 
 
--- version of rsubn() that discards all but the first return value
-local function rsub(term, foo, bar)
-	local retval = rsubn(term, foo, bar)
-	return retval
-end
-
-
 local function wrap(tag, class, text, lang)
 	if lang then
 		lang = ' lang="' .. lang .. '"'
@@ -98,7 +94,7 @@ local function wrap(tag, class, text, lang)
 	end
 
 	if text and class then
-		return table.concat{'<', tag, ' class="', class, '"', lang, '>', text, '</', tag, '>'}
+		return concat{'<', tag, ' class="', class, '"', lang, '>', text, '</', tag, '>'}
 	else
 		return nil
 	end
@@ -117,11 +113,11 @@ function export.apply_subst(uxquote, subst)
 		-- [[Special:WhatLinksHere/Wiktionary:Tracking/uxquote/subst]]
 		track("subst")
 
-		subst = rsplit(subst, ",")
+		subst = usplit(subst, ",")
 		for _, subpair in ipairs(subst) do
 			-- [[Special:WhatLinksHere/Wiktionary:Tracking/uxquote/subst-single-slash]]
-			local subsplit = rsplit(subpair, rfind(subpair, "//") and "//" or track("subst-single-slash") and "/")
-			subbed_uxquote = rsub(subbed_uxquote, subsplit[1], subsplit[2])
+			local subsplit = usplit(subpair, ufind(subpair, "//") and "//" or track("subst-single-slash") and "/")
+			subbed_uxquote = ugsub(subbed_uxquote, subsplit[1], subsplit[2])
 		end
 	end
 
@@ -265,13 +261,11 @@ local function process_single_text(data)
 			-- If the language doesn't have capitalization and is specified in [[Module:uxquote/data]], then capitalize
 			-- any sentences. Exclamation marks and question marks need to be unescaped then re-escaped.
 			if tr and mw.loadData(uxquote_data_module).capitalize_sentences[langcode] then
-				tr = tr:gsub("&#x21;", "!")
-					:gsub("&#x3F;", "?")
-				tr = rsub(tr, "%f[^%z%p%s](.)(.-[%.%?!‽])", function(m1, m2)
+				tr = tr:gsub("&#x21;", "!"):gsub("&#x3F;", "?")
+				tr = ugsub(tr, "%f[^%z%p%s](.)(.-[%.%?!‽])", function(m1, m2)
 					return uupper(m1) .. m2
 				end)
-				tr = tr:gsub("!", "&#x21;")
-					:gsub("%?", "&#x3F;")
+				tr = tr:gsub("!", "&#x21;"):gsub("%?", "&#x3F;")
 			end
 		end
 
@@ -279,7 +273,7 @@ local function process_single_text(data)
 		if not tr and needs_translit[langcode] then
 			local sccode = sc:getCode()
 			if sccode ~= "None" and not sccode:find("Lat") then
-				table.insert(categories, ("Requests for transliteration of %s %ss"):format(lang:getCanonicalName(),
+				insert(categories, ("Requests for transliteration of %s %ss"):format(lang:getCanonicalName(),
 					example_type))
 			end
 		end
@@ -334,12 +328,12 @@ local function process_single_text(data)
 			if ok_to_add_cat then
 				-- Categories beginning with the language name should use full languages as that's what the poscat
 				-- system requires, but 'Requests for' categories can use etymology-only languages.
-				table.insert(categories, ("%s terms with %ss"):format(termlang:getFullName(), example_type))
+				insert(categories, ("%s terms with %ss"):format(termlang:getFullName(), example_type))
 			end
 		end
 	else
 		if tr then
-			table.insert(categories, ("Requests for %s in %s %ss"):format(
+			insert(categories, ("Requests for %s in %s %ss"):format(
 				sc_explicit and sc_explicit:getDisplayForm() or "native script",
 				lang:getCanonicalName(), example_type))
 		end
@@ -473,7 +467,7 @@ local function process_uxquote_text(group, context, prefix)
 	local obj = process(texts[1] or {}, true)
 	for i = 2, #texts do
 		if texts[i].text == "" then error("Additional text variants must be nonempty") end
-		table.insert(obj.formatted, process(texts[i], false).formatted[1])
+		insert(obj.formatted, process(texts[i], false).formatted[1])
 	end
 	return obj
 end
@@ -547,7 +541,7 @@ function export.format_uxquote(data)
 
 	if translation == "-" then
 		translation = nil
-		table.insert(categories, ("%s %ss with omitted translation"):format(lang:getFullName(),
+		insert(categories, ("%s %ss with omitted translation"):format(lang:getFullName(),
 			example_type))
 	elseif translation then
 		translation = span(css_classes.translation, translation)
@@ -557,7 +551,7 @@ function export.format_uxquote(data)
 		if langcode ~= "en" and langcode ~= "mul" and langcode ~= "und" and origlangcode ~= "en" then
 			-- add trreq category if translation is unspecified and language is not english, translingual or
 			-- undetermined
-			table.insert(categories, ("Requests for translations of %s %ss"):format(lang:getCanonicalName(),
+			insert(categories, ("Requests for translations of %s %ss"):format(lang:getCanonicalName(),
 				example_type))
 			if quote then
 				translation = "<small>(please [[WT:Quotations#Adding translations to quotations|add an English translation]] of this "
@@ -586,45 +580,48 @@ function export.format_uxquote(data)
 	local function annotation_lines(obj)
 		local lines = {}
 		for _, norm in ipairs(obj.norm) do
-			table.insert(lines, {text = annotated_text(norm), sep = "space", collapsible = true})
+			insert(lines, {text = annotated_text(norm), sep = "space", collapsible = true})
 		end
 		for _, tr in ipairs(obj.tr) do
-			table.insert(lines, {text = annotated_text(tr), sep = "dash", collapsible = true})
+			insert(lines, {text = annotated_text(tr), sep = "dash", collapsible = true})
 		end
 		for _, ts in ipairs(obj.ts) do
-			table.insert(lines, {text = annotated_text(ts), sep = obj.tr[1] and "space" or "dash", collapsible = true})
+			insert(lines, {text = annotated_text(ts), sep = obj.tr[1] and "space" or "dash", collapsible = true})
 		end
 		return lines
 	end
 
-	local lines = {}
+	local out_lines = {}
+	local function insline(line)
+		insert(out_lines, line)
+	end
 	for i = 2, #uxquote_obj.formatted do
-		table.insert(lines, {text = annotated_text(uxquote_obj.formatted[i]), sep = "slash", primary_variant = true, collapsible = true})
+		insline {text = annotated_text(uxquote_obj.formatted[i]), sep = "slash", primary_variant = true, collapsible = true}
 	end
 	for _, line in ipairs(annotation_lines(uxquote_obj)) do
-		table.insert(lines, line)
+		insline(line)
 	end
 	if orig_obj then
 		for i, item in ipairs(orig_obj.formatted) do
-			table.insert(lines, {
+			insline {
 				text = (i == 1 and "[" .. original_text or "") .. annotated_text(item, i == 1) ..
 					(i == #orig_obj.formatted and "]" or ""),
 				sep = i == 1 and "open" or "slash",
 				collapsible = i > 1,
-			})
+			}
 		end
-		local orig_last = lines[#lines]
-		local orig_first = lines[#lines - #orig_obj.formatted + 1]
+		local orig_last = out_lines[#out_lines]
+		local orig_first = out_lines[#out_lines - #orig_obj.formatted + 1]
 		local orig_lines = annotation_lines(orig_obj)
 		if orig_lines[1] then
-			table.insert(lines, {sublines = orig_lines, collapsible = true})
+			insline {sublines = orig_lines, collapsible = true}
 		end
-		lines[#lines].close = "paren"
+		out_lines[#out_lines].close = "paren"
 		if data.collapsed then
 			if orig_first ~= orig_last then
 				orig_first.text = orig_first.text .. span("vsShow", "]")
 			end
-			if orig_first ~= lines[#lines] and layout ~= "multiline" then
+			if orig_first ~= out_lines[#out_lines] and layout ~= "multiline" then
 				orig_first.text = orig_first.text .. span("vsShow", span("usex-collapsed-paren", ")"))
 			end
 		end
@@ -633,23 +630,23 @@ function export.format_uxquote(data)
 		if layout ~= "inline" then
 			translation = translation .. format_url(translationurl, translationurlparam or "translationurl")
 		end
-		table.insert(lines, {text = translation, sep = "dash"})
+		insline {text = translation, sep = "dash"}
 	end
 	if lit then
-		table.insert(lines, {text = lit, sep = "space"})
+		insline {text = lit, sep = "space"}
 	end
 	local source_footer = {}
 	if source then
-		table.insert(source_footer, {text = source, sep = "space", collapsible = true})
+		insert(source_footer, {text = source, sep = "space", collapsible = true})
 	end
 	if footer then
-		table.insert(source_footer, {text = footer, sep = "space"})
+		insert(source_footer, {text = footer, sep = "space"})
 	end
 	if source_footer[1] and (uxquote_obj.tr[1] or uxquote_obj.ts[1] or uxquote_obj.norm[1] or translation or lit) then
-		table.insert(lines, {sublines = source_footer, collapsible = not footer})
+		insline {sublines = source_footer, collapsible = not footer}
 	else
 		for _, line in ipairs(source_footer) do
-			table.insert(lines, line)
+			insline(line)
 		end
 	end
 
@@ -675,7 +672,7 @@ function export.format_uxquote(data)
 		end
 	end
 
-	if data.collapsed and has_collapsible(lines) then
+	if data.collapsed and has_collapsible(out_lines) then
 		collapsing = true
 	end
 
@@ -701,7 +698,7 @@ function export.format_uxquote(data)
 		for i, line in ipairs(lines) do
 			result[i] = format_line(line, i == #lines and bracket or "", ancestor_hidden)
 		end
-		return wrap(block and "dl" or "span", layout_classes.lines, table.concat(result))
+		return wrap(block and "dl" or "span", layout_classes.lines, concat(result))
 	end
 
 	local text = annotated_text(uxquote_obj.formatted[1], true) .. format_audio(audio)
@@ -709,8 +706,8 @@ function export.format_uxquote(data)
 	if collapsing then
 		-- The ordinary closing bracket stays on the final line when expanded.
 		-- Supply a second, collapsed-only bracket on the last visible line if needed.
-		local last_visible = last_line(lines, true)
-		if bracket ~= "" and last_visible ~= last_line(lines, false) then
+		local last_visible = last_line(out_lines, true)
+		if bracket ~= "" and last_visible ~= last_line(out_lines, false) then
 			local fallback = span("vsShow", bracket)
 			if last_visible then
 				last_visible.collapsed_bracket = fallback
@@ -720,7 +717,7 @@ function export.format_uxquote(data)
 		end
 		text = text .. span("vsToggleElement usex-details-toggle", "")
 	end
-	local result = lines[1] and span(layout_classes.text, text) .. format_lines(lines, bracket) or
+	local result = out_lines[1] and span(layout_classes.text, text) .. format_lines(out_lines, bracket) or
 		span(layout_classes.text, text .. bracket)
 
 	local class = (quote and css_classes.container_quotation or css_classes.container_ux) .. " usex-" .. layout
