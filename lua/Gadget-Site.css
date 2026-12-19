@@ -166,8 +166,29 @@ table.prettytable caption {
 	font-weight: normal;
 }
 
+/* Layout-dependent annotations: full labels are the fallback. The independent
+ * measurement below allows the inline alternative to be selected by CSS. */
+.usex-auto-measure {
+	display: none;
+}
+
+.usex-auto-measured,
+.usex-auto-query {
+	display: contents;
+}
+
+.usex-inline-annotation {
+	display: var(--usex-inline-annotation-display, none);
+}
+
+.usex-multiline-annotation {
+	display: var(--usex-multiline-annotation-display, inline);
+}
+
 /* {{uxa}} and {{coa}}: on one line when the usex fits, else one line for each part */
 .usex-auto {
+	--usex-inline-annotation-display: none;
+	--usex-multiline-annotation-display: inline;
 	--usex-indent: 1.6em;
 	--usex-line-gap: 0.1em;
 }
@@ -182,6 +203,17 @@ table.prettytable caption {
 	display: none;
 }
 
+/* Keep the marker visible even when all example details are expanded. */
+.usex-collapsible {
+	border-inline-start: 2px solid var(--wikt-palette-scarlet-9, #930);
+	padding-inline-start: 0.8em;
+	box-sizing: border-box;
+}
+
+.usex-inline.usex-collapsible {
+	padding-inline-start: 0.35em;
+}
+
 /* Toggle for secondary usage-example and quotation details. */
 .usex-details-toggle .NavToggle {
 	float: none;
@@ -190,17 +222,16 @@ table.prettytable caption {
 }
 
 @supports selector(:has(> *)) and (width: 1cqi) {
-	:is(dd, li):has(> .usex-auto) {
+	:is(dd, li):has(> :is(.usex-auto, .usex-auto-measured)) {
 		container-type: inline-size;
 	}
 
 	.usex-auto {
-		--usex-auto-max: 100ch;
-		--usex-auto-split: calc((100% + 0.1233px - min(100cqi, var(--usex-auto-max))) * 10000000);
+		--usex-auto-split: calc((100% + 0.1233px - 100cqi) * 10000000);
 		display: inline-flex;
 		flex-wrap: wrap;
 		align-items: baseline;
-		max-width: min(var(--usex-auto-max), 100%);
+		max-width: 100%;
 	}
 
 	.usex-auto > .usex-lines,
@@ -293,6 +324,78 @@ table.prettytable caption {
 		max-width: clamp(0px, -1 * var(--usex-auto-split), 10em);
 		overflow: hidden;
 		vertical-align: bottom;
+	}
+
+	/* No independent measurement is available for arbitrary wikitext or
+	 * collapsible examples. Use actual multiline layout with full labels. */
+	.usex-auto.usex-layout-annotations {
+		--usex-inline-annotation-display: none;
+		--usex-multiline-annotation-display: inline;
+		--usex-auto-split: 1000000px;
+		width: 100%;
+	}
+
+}
+
+/* An inline grid is sized only by the hidden inline representation. The
+ * visible grid item is inline-size-contained and cannot feed its annotation
+ * widths back into that measurement. The query compares its width against
+ * the parent dd/li's available width.
+ * Only enable this for an ordinary dd/li, where that container is known. */
+@supports (container-type: inline-size) and (display: inline-grid) and selector(:has(> *)) and (width: 1cqi) {
+	:is(dd, li) > .usex-auto-measured {
+		display: inline-grid;
+		grid-template-columns: minmax(0, auto);
+		max-width: 100%;
+		vertical-align: top;
+	}
+
+	:is(dd, li) > .usex-auto-measured > .usex-auto-measure {
+		grid-area: 1 / 1;
+		/* Override the fail-safe inline display:none when CSS is available. */
+		display: flex !important;
+		flex-wrap: nowrap;
+		--usex-auto-split: -1000000px;
+		--usex-inline-annotation-display: inline;
+		--usex-multiline-annotation-display: none;
+		max-width: none;
+		min-width: 0;
+		height: 0;
+		overflow: hidden;
+		visibility: hidden !important;
+		pointer-events: none !important;
+		white-space: nowrap;
+	}
+
+	.usex-auto-measure * {
+		visibility: hidden !important;
+		pointer-events: none !important;
+	}
+
+	:is(dd, li) > .usex-auto-measured > .usex-auto-query {
+		grid-area: 1 / 1;
+		display: block;
+		container: usex-layout / inline-size;
+		min-width: 0;
+	}
+
+	:is(dd, li) > .usex-auto-measured > .usex-auto-query > .usex-auto {
+		max-width: none;
+	}
+
+	/* Default to multiline in case a browser cannot evaluate the query. */
+	@container usex-layout (width < calc(100cqi - 0.1233px)) {
+		.usex-auto-query > .usex-auto.usex-layout-annotations {
+			--usex-auto-split: -1000000px;
+			--usex-inline-annotation-display: inline;
+			--usex-multiline-annotation-display: none;
+		}
+	}
+
+	/* Preserve the existing spacing after a multiline example. */
+	:is(dd, li):not(:last-child) > .usex-auto-measured > .usex-auto-query > .usex-auto > .usex-lines > .usex-line:last-child:not(:has(> .usex-lines)) > .usex-text,
+	:is(dd, li):not(:last-child) > .usex-auto-measured > .usex-auto-query > .usex-auto > .usex-lines > .usex-line:last-child > .usex-lines > .usex-line:last-child > .usex-text {
+		margin-bottom: clamp(0px, var(--usex-auto-split), 0.5em - var(--usex-line-gap));
 	}
 }
 
@@ -1096,6 +1199,161 @@ p .headword-line~.usage-label-term::before {
 .ul-column-count[data-column-count="6"]>dl {
 	-moz-column-count: 6;
 	column-count: 6;
+}
+
+/* Lists that [[Module:columns]] splits into data-n columns. When data-n columns of the narrowest width fit, they
+   stand side by side across the list, each as wide as its widest item plus an equal part of the room left over;
+   otherwise the items flow down as many columns of that width as fit. The narrowest width is 8em, 10em with
+   transliterations and 14em with glosses. A container query can't take its width from a variable, so each one below
+   is 1.6em + n * narrowest + (n - 1) * 1.4em, for n columns. */
+.term-list-split {
+	container: col / inline-size;
+}
+
+.term-list-split>.term-list-columns {
+	padding-inline-start: 1.6em;
+	column-gap: 1.4em;
+	column-width: 8em;
+	flex-wrap: wrap;
+}
+
+.term-list-split:has(.tr) {
+	container-name: col-tr;
+}
+
+.term-list-split:has(.tr)>.term-list-columns {
+	column-width: 10em;
+}
+
+.term-list-split:has(.mention-gloss) {
+	container-name: col-gloss;
+}
+
+.term-list-split:has(.mention-gloss)>.term-list-columns {
+	column-width: 14em;
+}
+
+.term-list-split[data-n="2"]>.term-list-columns {
+	column-count: 2;
+}
+
+.term-list-split[data-n="3"]>.term-list-columns {
+	column-count: 3;
+}
+
+.term-list-split[data-n="4"]>.term-list-columns {
+	column-count: 4;
+}
+
+.term-list-split[data-n="5"]>.term-list-columns {
+	column-count: 5;
+}
+
+.term-list-split[data-n="6"]>.term-list-columns {
+	column-count: 6;
+}
+
+.term-list-split>.term-list-columns>ul {
+	flex: 1 1 0;
+	max-width: max-content;
+	margin: 0;
+	margin-inline-end: auto;
+	padding: 0;
+}
+
+.term-list-split li {
+	-moz-column-break-inside: avoid;
+	break-inside: avoid;
+}
+
+@container col (min-width: 19em) {
+	.term-list-split[data-n="2"]>.term-list-columns {
+		display: flex;
+	}
+}
+
+@container col (min-width: 28.4em) {
+	.term-list-split[data-n="3"]>.term-list-columns {
+		display: flex;
+	}
+}
+
+@container col (min-width: 37.8em) {
+	.term-list-split[data-n="4"]>.term-list-columns {
+		display: flex;
+	}
+}
+
+@container col (min-width: 47.2em) {
+	.term-list-split[data-n="5"]>.term-list-columns {
+		display: flex;
+	}
+}
+
+@container col (min-width: 56.6em) {
+	.term-list-split[data-n="6"]>.term-list-columns {
+		display: flex;
+	}
+}
+
+@container col-tr (min-width: 23em) {
+	.term-list-split[data-n="2"]>.term-list-columns {
+		display: flex;
+	}
+}
+
+@container col-tr (min-width: 34.4em) {
+	.term-list-split[data-n="3"]>.term-list-columns {
+		display: flex;
+	}
+}
+
+@container col-tr (min-width: 45.8em) {
+	.term-list-split[data-n="4"]>.term-list-columns {
+		display: flex;
+	}
+}
+
+@container col-tr (min-width: 57.2em) {
+	.term-list-split[data-n="5"]>.term-list-columns {
+		display: flex;
+	}
+}
+
+@container col-tr (min-width: 68.6em) {
+	.term-list-split[data-n="6"]>.term-list-columns {
+		display: flex;
+	}
+}
+
+@container col-gloss (min-width: 31em) {
+	.term-list-split[data-n="2"]>.term-list-columns {
+		display: flex;
+	}
+}
+
+@container col-gloss (min-width: 46.4em) {
+	.term-list-split[data-n="3"]>.term-list-columns {
+		display: flex;
+	}
+}
+
+@container col-gloss (min-width: 61.8em) {
+	.term-list-split[data-n="4"]>.term-list-columns {
+		display: flex;
+	}
+}
+
+@container col-gloss (min-width: 77.2em) {
+	.term-list-split[data-n="5"]>.term-list-columns {
+		display: flex;
+	}
+}
+
+@container col-gloss (min-width: 92.6em) {
+	.term-list-split[data-n="6"]>.term-list-columns {
+		display: flex;
+	}
 }
 
 .columns-bg {
