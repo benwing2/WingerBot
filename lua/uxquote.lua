@@ -145,6 +145,39 @@ local function format_url(url, param)
 	return "&lrm;<sup>[" .. url .. "]</sup>"
 end
 
+-- Exact language and nearest parent take precedence over family fallbacks.
+-- A false entry is a real override. Family matches use the actual family
+-- hierarchy, not Language:inFamily(), which can follow creole ancestors.
+-- An optional third field on a family entry is a set of permitted scripts.
+-- The script callback is lazy: ordinary non-matching languages need no detection.
+local function lookup_language_setting(registry, lang, get_sc, full_only)
+	if not registry then return nil end
+	-- Preserve the original exact full-language lookup for generic
+	-- transliteration. In particular, bypassed Han text must not acquire
+	-- Chinese-specific sentence capitalization during migration.
+	if full_only then return registry.languages[lang:getFullCode()] end
+	local has_languages = false
+	-- mw.loadData() tables support pairs(), but not next().
+	for _ in pairs(registry.languages) do has_languages = true; break end -- luacheck: ignore 512
+	if has_languages then
+		local ancestor = lang
+		while ancestor do
+			local value = registry.languages[ancestor:getCode()]
+			if value ~= nil then return value end
+			ancestor = ancestor:getParent()
+		end
+	end
+	if not registry.families[1] then return nil end
+	local lang_family = lang:getFamily()
+	if not lang_family then return nil end
+	for _, family in ipairs(registry.families) do
+		if (lang_family:getCode() == family[1] or lang_family:inFamily(family[1])) and
+				(not family[3] or get_sc and family[3][get_sc():getCode()]) then
+			return family[2]
+		end
+	end
+end
+
 --[=[
 Process parameters for uxquote text (either the primary text or the original text) and associated annotations. On input,
 the following fields are recognized in `data` (all are optional except as marked):
@@ -164,6 +197,7 @@ the following fields are recognized in `data` (all are optional except as marked
 * `normurl`: An optional URL indicating the source of the normalized version.
 * `normurlparam`: Name of the parameter with which `normurl` was specified.
 * `subst`: String of substitutions for transliteration purposes.
+* `tr_nocap`: Disable automatic sentence capitalization of transliteration (does not affect explicit capitalization).
 * `quote`: If non-nil, this is a quotation (using {{tl|quote}} or {{tl|quote-*}}) instead of a usage example (using
   {{tl|ux}}). If it has the specific value "quote-meta", this is a quotation with citation (invoked from {{tl|quote-*}}
   or {{tl|RQ}}). This controls the CSS class used to display the uxquote, as well as the face used to tag the uxquote
@@ -260,7 +294,8 @@ local function process_single_text(data)
 
 			-- If the language doesn't have capitalization and is specified in [[Module:uxquote/data]], then capitalize
 			-- any sentences. Exclamation marks and question marks need to be unescaped then re-escaped.
-			if tr and mw.loadData(uxquote_data_module).capitalize_sentences[langcode] then
+			if tr and not data.tr_nocap and lookup_language_setting(
+					mw.loadData(uxquote_data_module).capitalize_sentences, lang, nil, true) then
 				tr = tr:gsub("&#x21;", "!"):gsub("&#x3F;", "?")
 				tr = ugsub(tr, "%f[^%z%p%s](.)(.-[%.%?!‽])", function(m1, m2)
 					return uupper(m1) .. m2
@@ -404,44 +439,39 @@ local function copy_annotations(source, dest)
 	end
 end
 
--- Exact language and nearest parent take precedence over family fallbacks.
--- A false language entry explicitly disables inherited processing.
-local function get_processor(lang)
-	local registry = mw.loadData(uxquote_data_module).processors
-	if not registry then return nil end
-	local has_languages = false
-	-- The registry comes from mw.loadData(), whose tables do not support next().
-	for _ in pairs(registry.languages) do has_languages = true; break end -- luacheck: ignore 512
-	if has_languages then
-		local ancestor = lang
-		while ancestor do
-			local processor = registry.languages[ancestor:getCode()]
-			if processor ~= nil then return processor or nil end
-			ancestor = ancestor:getParent()
-		end
-	end
-	for _, family in ipairs(registry.families) do
-		if lang:inFamily(family[1]) then return family[2] end
-	end
-end
-
 local function process_uxquote_text(group, context, prefix)
 	local texts = text_list(group.text, prefix .. "text")
 	local first = texts[1]
-	local processor = first and first.text and get_processor(first.lang or group.lang)
-	if processor then
-		if first.text:sub(1, 1) == "!" then
-			-- Do not mutate caller-owned objects.
-			local copy, item = {}, {}
-			for k, v in pairs(first) do item[k] = v end
-			item.text = item.text:sub(2)
-			copy[1] = item
-			for i = 2, #texts do copy[i] = texts[i] end
-			texts = copy
-		else
+	if first and first.text and first.text:sub(1, 1) == "!" then
+		-- Do not mutate caller-owned objects. Strip exactly one marker, even
+		-- if the language currently has no processor (e.g. before migration).
+		local copy, item = {}, {}
+		for k, v in pairs(first) do item[k] = v end
+		item.text = item.text:sub(2)
+		copy[1] = item
+		for i = 2, #texts do copy[i] = texts[i] end
+		texts = copy
+		if not context.nocat then
+			insert(context.categories, (first.lang or group.lang):getFullName() ..
+				" terms with disabled language-dependent uxquote processing")
+		end
+	elseif first and first.text then
+		local lang = first.lang or group.lang
+		local registry = mw.loadData(uxquote_data_module)
+		local sc = first.sc
+		local function get_sc()
+			sc = sc or lang:findBestScript(first.text)
+			return sc
+		end
+		local processor = lookup_language_setting(registry.processors, lang, get_sc)
+		if processor then
 			-- The processor returns a group in the same public representation.
 			-- It must not mutate the input group or context.
-			group = require(processor).preprocess(group, context)
+			local processor_context = {}
+			for k, v in pairs(context) do processor_context[k] = v end
+			processor_context.capitalize_sentences = lookup_language_setting(
+				registry.capitalize_sentences, lang, get_sc)
+			group = require(processor).preprocess(group, processor_context)
 			texts = text_list(group.text, prefix .. "text")
 		end
 	end
@@ -586,7 +616,7 @@ Format a uxquote (usex, quotation or collocation). Implementation of {{tl|ux}}~{
 
 Takes a data object with lang, optional termlang, and text, tr, ts, norm, t and lit.
 Each content field accepts a string or a dense list of objects with a text field.
-Primary text objects support sc, url, urlparam, subst, q, qq, l, ll, refs and addl.
+Primary text objects support sc, url, urlparam, subst, tr_nocap, q, qq, l, ll, refs and addl.
 Normalization supports sc (including "auto"), url and urlparam. Primary text, normalization, tr and ts objects
 (including their counterparts in orig) all support annotation, inline_annotation and multiline_annotation.
 Each annotation field accepts a string or false. The layout-specific fields override annotation when non-nil;
