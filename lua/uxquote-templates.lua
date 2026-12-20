@@ -1,7 +1,6 @@
 local export = {}
 
-local uxquote_module = "Module:uxquote"
-local yesno_module = "Module:yesno"
+local uxquote_module = "Module:User:Benwing2/uxquote"
 
 local insert = table.insert
 local rfind = mw.ustring.find
@@ -20,11 +19,12 @@ function export.uxquote_t(frame)
 	local boolean = {type = "boolean"}
 	local language = {type = "language"}
 	local script = {type = "script"}
+	local inline_param = {type = "boolean or string", set = {"auto"}}
 
 	-- Invocation arguments (passed in the template #invoke call).
 	local iargs = require("Module:parameters").process(frame.args, {
 		quote = true,
-		inline = true,
+		inline = inline_param,
 		nocat = boolean,
 		class = true,
 	})
@@ -38,6 +38,7 @@ function export.uxquote_t(frame)
 		[2] = true,
 		termlang = language,
 		tr = true,
+		tr_nocap = boolean,
 		transliteration = {alias_of = "tr", deprecated = true},
 		ts = true,
 		transcription = {alias_of = "ts", deprecated = true},
@@ -70,6 +71,7 @@ function export.uxquote_t(frame)
 		orig = true,
 		origlang = language,
 		origtr = true,
+		origtr_nocap = boolean,
 		origts = true,
 		origsc = script,
 		origurl = true,
@@ -89,8 +91,9 @@ function export.uxquote_t(frame)
 		footer = true,
 
 		-- Formatting parameters
-		inline = true,
+		inline = inline_param,
 		brackets = boolean,
+		pagename = true, -- override the pagename for sandbox/documentation purposes
 		collapsed = boolean,
 
 		-- Categorization parameters
@@ -126,7 +129,7 @@ function export.uxquote_t(frame)
 			error("Cannot specify orignormsc= without orignorm=")
 		end
 	else
-		for _, noparam in ipairs { "origlang", "origtr", "origts", "origsc", "orignorm", "orignormsc", "origsubst",
+		for _, noparam in ipairs { "origlang", "origtr", "origtr_nocap", "origts", "origsc", "orignorm", "orignormsc", "origsubst",
 			"origref" } do
 			if args[noparam] then
 				error(("Cannot specify %s= without orig="):format(noparam))
@@ -140,9 +143,9 @@ function export.uxquote_t(frame)
 		end
 	end
 
-	local inline = args.inline or iargs.inline
-	if inline ~= "auto" then
-		inline = require(yesno_module)(inline)
+	local inline = args.inline
+	if args.inline == nil then
+		inline = iargs.inline
 	end
 
 	local data = {
@@ -156,10 +159,11 @@ function export.uxquote_t(frame)
 		footer = args.footer,
 		nocat = args.nocat or iargs.nocat,
 		brackets = args.brackets,
+		pagename = args.pagename,
 		sortkey = args.sort,
 		class = iargs.class,
 		text = {{text = args[2], sc = sc, url = args.url,
-				 subst = args.subst, qq = args.qq, l = args.l, ll = args.ll,
+				 subst = args.subst, tr_nocap = args.tr_nocap, qq = args.qq, l = args.l, ll = args.ll,
 				 refs = args.ref, addl = args.addl}},
 		norm = args.norm and {{text = args.norm, sc = normsc}} or nil,
 		t = args[3] and {{text = args[3], url = args.turl, urlparam = "turl"}} or nil,
@@ -169,7 +173,7 @@ function export.uxquote_t(frame)
 		orig = args.orig and {
 			lang = origlang,
 			text = {{text = args.orig, sc = origsc, url = args.origurl,
-				 subst = args.origsubst, q = args.origq, qq = args.origqq, l = args.origl, ll = args.origll,
+				 subst = args.origsubst, tr_nocap = args.origtr_nocap, q = args.origq, qq = args.origqq, l = args.origl, ll = args.origll,
 				 refs = args.origref, addl = args.origaddl}},
 			norm = args.orignorm and {{text = args.orignorm, sc = orignormsc, url = args.orignormurl}} or nil,
 			tr = args.origtr,
