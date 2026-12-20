@@ -1,5 +1,5 @@
 == Chinese processor comparison tests ==
-These tests compare legacy Chinese templates with generic userspace templates. The userspace processor and wrappers must be installed before rendering. Source references are expanded temporarily into source=; tr_nocap= is deferred. Tests with pagename= require sandbox template support for that parameter. Automatic layout can differ from legacy length-based layout. Categories are suppressed by demo2.
+These tests compare legacy Chinese templates with generic userspace templates. The userspace processor and wrappers must be installed before rendering. Source references are expanded temporarily into source=; tr_nocap= is now supported. Tests with pagename= require sandbox template support for that parameter. Automatic layout can differ from legacy length-based layout. Categories are suppressed by demo2.
 
 * <code><nowiki>鼓油 <sic> 雞</nowiki></code>
 {{demo2|<nowiki>{{zh-x|鼓油 <sic> 雞|Test for {{temp|sic}}.}}</nowiki>|compare=<nowiki>{{User:Benwing2/uxa|cmn|鼓油 <sic> 雞|Test for {{temp|sic}}.}}</nowiki>|nocat=1}}
@@ -28,8 +28,8 @@ The nine square-bracket tests are included below.
 {{demo2|<nowiki>{{zh-x|這個 係 一 個 測試。||H}}</nowiki>|compare=<nowiki>{{User:Benwing2/uxa|hak-six|這個 係 一 個 測試。}}</nowiki>|nocat=1}}
 
 
-* with {{para|tr}}: {{demo2|<nowiki>{{zh-x|a，o，e 開頭 的 音節 連接 在 其它 音節 後面 的 時候{hou}，如果 音節 的 界限 發生 混淆，用 隔音.符號（’）隔開，例如：pi’ao（皮襖）。|[''In {{w|Hanyu Pinyin}}''], when a syllable beginning in a, o or e is preceded by another syllable, if the division between the syllables is unclear, use the '''syllable-dividing apostrophe''' (’) to divide [''the syllables'']. For example: pi’ao {{m|zh|皮襖}}。|ref='''1958''', {{lang|zh|汉语拼音方案}} (Scheme for the Chinese Phonetic Alphabet), section 5|tr=a, o, e kāitóu de yīnjié liánjiē zài qítā yīnjié hòumiàn de shíhou, rúguǒ yīnjié de jièxiàn fāshēng hùnxiáo, yòng '''géyīn fúhào''' (’) gékāi, lìrú: pi’ ao (pí'ǎo).|tr_nocap=1}}</nowiki>|compare=<nowiki>{{User:Benwing2/uxa|cmn|a，o，e 開頭 的 音節 連接 在 其它 音節 後面 的 時候{hou}，如果 音節 的 界限 發生 混淆，用 隔音.符號（’）隔開，例如：pi’ao（皮襖）。|[''In {{w|Hanyu Pinyin}}''], when a syllable beginning in a, o or e is preceded by another syllable, if the division between the syllables is unclear, use the '''syllable-dividing apostrophe''' (’) to divide [''the syllables'']. For example: pi’ao {{m|zh|皮襖}}。|tr=a, o, e kāitóu de yīnjié liánjiē zài qítā yīnjié hòumiàn de shíhou, rúguǒ yīnjié de jièxiàn fāshēng hùnxiáo, yòng '''géyīn fúhào''' (’) gékāi, lìrú: pi’ ao (pí'ǎo).|source='''1958''', {{lang|zh|汉语拼音方案}} (Scheme for the Chinese Phonetic Alphabet), section 5}}</nowiki>|nocat=1}} <small>Expected discrepancy: <code>tr_nocap=1</code> is deferred.</small>
-* without {{para|tr}}: {{demo2|<nowiki>{{zh-x|a，o，e 開頭 的 音節 連接 在 其它 音節 後面 的 時候{hou}，如果 音節 的 界限 發生 混淆，用 隔音.符號（’）隔開，例如：pi’ao（皮襖）。|[''In {{w|Hanyu Pinyin}}''], when a syllable beginning in a, o or e is preceded by another syllable, if the division between the syllables is unclear, use the '''syllable-dividing apostrophe''' (’) to divide [''the syllables'']. For example: pi’ao {{m|zh|皮襖}}。|ref='''1958''', {{lang|zh|汉语拼音方案}} (Scheme for the Chinese Phonetic Alphabet), section 5|tr_nocap=1}}</nowiki>|compare=<nowiki>{{User:Benwing2/uxa|cmn|a，o，e 開頭 的 音節 連接 在 其它 音節 後面 的 時候{hou}，如果 音節 的 界限 發生 混淆，用 隔音.符號（’）隔開，例如：pi’ao（皮襖）。|[''In {{w|Hanyu Pinyin}}''], when a syllable beginning in a, o or e is preceded by another syllable, if the division between the syllables is unclear, use the '''syllable-dividing apostrophe''' (’) to divide [''the syllables'']. For example: pi’ao {{m|zh|皮襖}}。|source='''1958''', {{lang|zh|汉语拼音方案}} (Scheme for the Chinese Phonetic Alphabet), section 5}}</nowiki>|nocat=1}} <small>Expected discrepancy: <code>tr_nocap=1</code> is deferred.</small>
+* with {{para|tr}}: {{demo2|<nowiki>{{zh-x|a，o，e 開頭 的 音節 連接 在 其它 音節 後面 的 時候{hou}，如果 音節 的 界限 發生 混淆，用 隔音.符號（’）隔開，例如：pi’ao（皮襖）。|[''In {{w|Hanyu Pinyin}}''], when a syllable beginning in a, o or e is preceded by another syllable, if the division between the syllables is unclear, use the '''syllable-dividing apostrophe''' (’) to divide [''the syllables'']. For example: pi’ao {{m|zh|皮襖}}。|ref='''1958''', {{lang|zh|汉语拼音方案}} (Scheme for the Chinese Phonetic Alphabet), section 5|tr=a, o, e kāitóu de yīnjié liánjiē zài qítā yīnjié hòumiàn de shíhou, rúguǒ yīnjié de jièxiàn fāshēng hùnxiáo, yòng '''géyīn fúhào''' (’) gékāi, lìrú: pi’ ao (pí'ǎo).|tr_nocap=1}}</nowiki>|compare=<nowiki>{{User:Benwing2/uxa|cmn|a，o，e 開頭 的 音節 連接 在 其它 音節 後面 的 時候{hou}，如果 音節 的 界限 發生 混淆，用 隔音.符號（’）隔開，例如：pi’ao（皮襖）。|[''In {{w|Hanyu Pinyin}}''], when a syllable beginning in a, o or e is preceded by another syllable, if the division between the syllables is unclear, use the '''syllable-dividing apostrophe''' (’) to divide [''the syllables'']. For example: pi’ao {{m|zh|皮襖}}。|tr=a, o, e kāitóu de yīnjié liánjiē zài qítā yīnjié hòumiàn de shíhou, rúguǒ yīnjié de jièxiàn fāshēng hùnxiáo, yòng '''géyīn fúhào''' (’) gékāi, lìrú: pi’ ao (pí'ǎo).|source='''1958''', {{lang|zh|汉语拼音方案}} (Scheme for the Chinese Phonetic Alphabet), section 5|tr_nocap=1}}</nowiki>|nocat=1}}
+* without {{para|tr}}: {{demo2|<nowiki>{{zh-x|a，o，e 開頭 的 音節 連接 在 其它 音節 後面 的 時候{hou}，如果 音節 的 界限 發生 混淆，用 隔音.符號（’）隔開，例如：pi’ao（皮襖）。|[''In {{w|Hanyu Pinyin}}''], when a syllable beginning in a, o or e is preceded by another syllable, if the division between the syllables is unclear, use the '''syllable-dividing apostrophe''' (’) to divide [''the syllables'']. For example: pi’ao {{m|zh|皮襖}}。|ref='''1958''', {{lang|zh|汉语拼音方案}} (Scheme for the Chinese Phonetic Alphabet), section 5|tr_nocap=1}}</nowiki>|compare=<nowiki>{{User:Benwing2/uxa|cmn|a，o，e 開頭 的 音節 連接 在 其它 音節 後面 的 時候{hou}，如果 音節 的 界限 發生 混淆，用 隔音.符號（’）隔開，例如：pi’ao（皮襖）。|[''In {{w|Hanyu Pinyin}}''], when a syllable beginning in a, o or e is preceded by another syllable, if the division between the syllables is unclear, use the '''syllable-dividing apostrophe''' (’) to divide [''the syllables'']. For example: pi’ao {{m|zh|皮襖}}。|source='''1958''', {{lang|zh|汉语拼音方案}} (Scheme for the Chinese Phonetic Alphabet), section 5|tr_nocap=1}}</nowiki>|nocat=1}}
 * {{demo2|<nowiki>{{zh-x|謀'''生'''|to [[make a living]]}}</nowiki>|compare=<nowiki>{{User:Benwing2/uxa|cmn|謀'''生'''|to [[make a living]]}}</nowiki>|nocat=1}}
 * {{demo2|<nowiki>{{zh-x|恩-來}}</nowiki>|compare=<nowiki>{{User:Benwing2/uxa|cmn|恩-來}}</nowiki>|nocat=1}}
 * {{demo2|<nowiki>{{zh-x|人手.一冊|It's a bestseller|pagename=人}}</nowiki>|compare=<nowiki>{{User:Benwing2/uxa|cmn|人手.一冊|It's a bestseller|pagename=人}}</nowiki>|nocat=1}}
@@ -132,3 +132,83 @@ The nine original square-bracket tests, with their displayed input encoded using
 {{demo2|<nowiki>{{User:Benwing2/uxi|cmn-TW|詞語|word}}</nowiki>|compare=<nowiki>{{User:Benwing2/ux|cmn-TW|詞語|word}}</nowiki>|nocat=1}}
 === Collapsing and automatic layout ===
 {{demo2|<nowiki>{{User:Benwing2/uxa|cmn|詞語|word|collapsed=y}}</nowiki>|compare=<nowiki>{{User:Benwing2/uxa|yue|測 試|test|collapsed=y}}</nowiki>|nocat=1}}
+
+== Capitalization and script-aware dispatch (6h) ==
+* Automatic capitalization: {{demo2|<nowiki>{{zh-x|我 說。|I speak.}}</nowiki>|compare=<nowiki>{{User:Benwing2/uxa|cmn|我 說。|I speak.}}</nowiki>|nocat=1}}
+* Automatic capitalization disabled: {{demo2|<nowiki>{{zh-x|我 說。|I speak.|tr_nocap=1}}</nowiki>|compare=<nowiki>{{User:Benwing2/uxa|cmn|我 說。|I speak.|tr_nocap=1}}</nowiki>|nocat=1}}
+* Explicit capitalization with automatic capitalization disabled: {{demo2|<nowiki>{{zh-x|^我 說。|I speak.|tr_nocap=1}}</nowiki>|compare=<nowiki>{{User:Benwing2/uxa|cmn|^我 說。|I speak.|tr_nocap=1}}</nowiki>|nocat=1}}
+* Simplified-first: {{demo2|<nowiki>{{zh-q|我 说。|I speak.|simp=1}}</nowiki>|compare=<nowiki>{{User:Benwing2/quote|cmn|我 说。|I speak.|sc=Hans}}</nowiki>|nocat=1}}
+* Simplified-first with explicit traditional override: {{demo2|<nowiki>{{zh-q|头[頭] 发[髮]|hair|simp=1}}</nowiki>|compare=<nowiki>{{User:Benwing2/quote|cmn|头[頭] 发[髮]|hair|sc=Hans}}</nowiki>|nocat=1}}
+* Pinyin input, no Chinese preprocessor: {{demo2|<nowiki>{{ux|cmn|nǐ hǎo|hello|sc=Latn}}</nowiki>|compare=<nowiki>{{User:Benwing2/ux|cmn|nǐ hǎo|hello|sc=Latn}}</nowiki>|nocat=1}}
+* Ordinary English, universal bypass: {{demo2|<nowiki>{{ux|en|This is a test.}}</nowiki>|compare=<nowiki>{{User:Benwing2/ux|en|!This is a test.}}</nowiki>|nocat=1}}
+
+== quote-book tests ==
+===Literary Cantonese #1===
+{{demom|<nowiki>#* {{quote-journal|yue-lit|date=2020-05-25|author=黃怡<t:Wong Yi>|chapter=zh:【擠迫之城的戀愛方法】過埠新娘<t:Overseas Bride>|journal=別字|issue=30|titleurl=https://zihua.org.hk/magazine/issue-30/article/bride-from-another-town/|newversion=English translation by Jennifer Feeley|url2=https://www.rhfamilyfoundationglobal.org/media/Online_version_5.pdf|year2=2023|text=我 會 笑 妳 不管 天氣 如何 仍然 喜歡 '''@上面蒸鬆糕下面賣涼粉''' 的 打扮，以 過 大 的 長袖 毛衣 配搭 迷你裙；我們 可以 一 年 又 一 年 的 看{hon3} 香港 小姐 候選人 穿 著[着]{zoek6} 泳衣 回答 資深 主持人 提出 的 問題，對 那些 發 明星 夢 的 女子 毫不 客氣 地 評頭品足。|t=I’d laugh at you for continuing to '''bundle up like a steamed cake on top while baring your legs like grass jelly below''', regardless of the weather, pairing a long-sleeved oversized sweater with a miniskirt. Year after year, we’d watch swimsuit-clad Miss Hong Kong contestants answer questions posed by veteran hosts and rudely nitpick the appearances of those women who dream of becoming stars.}}</nowiki>|compare=<nowiki>#* {{User:Benwing2/quote-journal|yue-lit|date=2020-05-25|author=黃怡<t:Wong Yi>|chapter=zh:【擠迫之城的戀愛方法】過埠新娘<t:Overseas Bride>|journal=別字|issue=30|titleurl=https://zihua.org.hk/magazine/issue-30/article/bride-from-another-town/|newversion=English translation by Jennifer Feeley|url2=https://www.rhfamilyfoundationglobal.org/media/Online_version_5.pdf|year2=2023|text=我 會 笑 妳 不管 天氣 如何 仍然 喜歡 '''@上面蒸鬆糕下面賣涼粉''' 的 打扮，以 過 大 的 長袖 毛衣 配搭 迷你裙；我們 可以 一 年 又 一 年 的 看{hon3} 香港 小姐 候選人 穿 著[着]{zoek6} 泳衣 回答 資深 主持人 提出 的 問題，對 那些 發 明星 夢 的 女子 毫不 客氣 地 評頭品足。|t=I’d laugh at you for continuing to '''bundle up like a steamed cake on top while baring your legs like grass jelly below''', regardless of the weather, pairing a long-sleeved oversized sweater with a miniskirt. Year after year, we’d watch swimsuit-clad Miss Hong Kong contestants answer questions posed by veteran hosts and rudely nitpick the appearances of those women who dream of becoming stars.}}</nowiki>}}
+===Literary Cantonese #2 (collapsed)===
+{{demom|<nowiki>#* {{quote-journal|yue-lit|collapsed=1|date=2020-05-25|author=黃怡<t:Wong Yi>|chapter=zh:【擠迫之城的戀愛方法】過埠新娘<t:Overseas Bride>|journal=別字|issue=30|titleurl=https://zihua.org.hk/magazine/issue-30/article/bride-from-another-town/|newversion=English translation by Jennifer Feeley|url2=https://www.rhfamilyfoundationglobal.org/media/Online_version_5.pdf|year2=2023|text=我 會 笑 妳 不管 天氣 如何 仍然 喜歡 '''@上面蒸鬆糕下面賣涼粉''' 的 打扮，以 過 大 的 長袖 毛衣 配搭 迷你裙；我們 可以 一 年 又 一 年 的 看{hon3} 香港 小姐 候選人 穿 著[着]{zoek6} 泳衣 回答 資深 主持人 提出 的 問題，對 那些 發 明星 夢 的 女子 毫不 客氣 地 評頭品足。|t=I’d laugh at you for continuing to '''bundle up like a steamed cake on top while baring your legs like grass jelly below''', regardless of the weather, pairing a long-sleeved oversized sweater with a miniskirt. Year after year, we’d watch swimsuit-clad Miss Hong Kong contestants answer questions posed by veteran hosts and rudely nitpick the appearances of those women who dream of becoming stars.}}</nowiki>|compare=<nowiki>#* {{User:Benwing2/quote-journal|yue-lit|collapsed=1|date=2020-05-25|author=黃怡<t:Wong Yi>|chapter=zh:【擠迫之城的戀愛方法】過埠新娘<t:Overseas Bride>|journal=別字|issue=30|titleurl=https://zihua.org.hk/magazine/issue-30/article/bride-from-another-town/|newversion=English translation by Jennifer Feeley|url2=https://www.rhfamilyfoundationglobal.org/media/Online_version_5.pdf|year2=2023|text=我 會 笑 妳 不管 天氣 如何 仍然 喜歡 '''@上面蒸鬆糕下面賣涼粉''' 的 打扮，以 過 大 的 長袖 毛衣 配搭 迷你裙；我們 可以 一 年 又 一 年 的 看{hon3} 香港 小姐 候選人 穿 著[着]{zoek6} 泳衣 回答 資深 主持人 提出 的 問題，對 那些 發 明星 夢 的 女子 毫不 客氣 地 評頭品足。|t=I’d laugh at you for continuing to '''bundle up like a steamed cake on top while baring your legs like grass jelly below''', regardless of the weather, pairing a long-sleeved oversized sweater with a miniskirt. Year after year, we’d watch swimsuit-clad Miss Hong Kong contestants answer questions posed by veteran hosts and rudely nitpick the appearances of those women who dream of becoming stars.}}</nowiki>}}
+===Literary Cantonese #3 (collapsed, mention)===
+{{demom|<nowiki>#* {{quote-journal|yue-lit|collapsed=1|mention=1|date=2020-05-25|author=黃怡<t:Wong Yi>|chapter=zh:【擠迫之城的戀愛方法】過埠新娘<t:Overseas Bride>|journal=別字|issue=30|titleurl=https://zihua.org.hk/magazine/issue-30/article/bride-from-another-town/|newversion=English translation by Jennifer Feeley|url2=https://www.rhfamilyfoundationglobal.org/media/Online_version_5.pdf|year2=2023|text=我 會 笑 妳 不管 天氣 如何 仍然 喜歡 '''@上面蒸鬆糕下面賣涼粉''' 的 打扮，以 過 大 的 長袖 毛衣 配搭 迷你裙；我們 可以 一 年 又 一 年 的 看{hon3} 香港 小姐 候選人 穿 著[着]{zoek6} 泳衣 回答 資深 主持人 提出 的 問題，對 那些 發 明星 夢 的 女子 毫不 客氣 地 評頭品足。|t=I’d laugh at you for continuing to '''bundle up like a steamed cake on top while baring your legs like grass jelly below''', regardless of the weather, pairing a long-sleeved oversized sweater with a miniskirt. Year after year, we’d watch swimsuit-clad Miss Hong Kong contestants answer questions posed by veteran hosts and rudely nitpick the appearances of those women who dream of becoming stars.}}</nowiki>|compare=<nowiki>#* {{User:Benwing2/quote-journal|yue-lit|collapsed=1|mention=1|date=2020-05-25|author=黃怡<t:Wong Yi>|chapter=zh:【擠迫之城的戀愛方法】過埠新娘<t:Overseas Bride>|journal=別字|issue=30|titleurl=https://zihua.org.hk/magazine/issue-30/article/bride-from-another-town/|newversion=English translation by Jennifer Feeley|url2=https://www.rhfamilyfoundationglobal.org/media/Online_version_5.pdf|year2=2023|text=我 會 笑 妳 不管 天氣 如何 仍然 喜歡 '''@上面蒸鬆糕下面賣涼粉''' 的 打扮，以 過 大 的 長袖 毛衣 配搭 迷你裙；我們 可以 一 年 又 一 年 的 看{hon3} 香港 小姐 候選人 穿 著[着]{zoek6} 泳衣 回答 資深 主持人 提出 的 問題，對 那些 發 明星 夢 的 女子 毫不 客氣 地 評頭品足。|t=I’d laugh at you for continuing to '''bundle up like a steamed cake on top while baring your legs like grass jelly below''', regardless of the weather, pairing a long-sleeved oversized sweater with a miniskirt. Year after year, we’d watch swimsuit-clad Miss Hong Kong contestants answer questions posed by veteran hosts and rudely nitpick the appearances of those women who dream of becoming stars.}}</nowiki>}}
+===Test without using !===
+{{demom|<nowiki>#* {{quote-journal|zh
+|date=1 June 2022
+|author=子彈財經
+|title=「罰單之王」民生銀行，一手好牌打得稀爛？
+|journal=36氪
+|url=https://36kr.com/p/1765862924608264
+|text=面對當前的這種窘境，只能感嘆一句：「'''一手好牌，打得稀爛'''！」
+|t=Faced with this predicament, one can only sigh: “'''A good hand, played into the ground'''!”}}</nowiki>
+|compare=<nowiki>#* {{User:Benwing2/quote-journal|zh
+|date=1 June 2022
+|author=子彈財經
+|title=「罰單之王」民生銀行，一手好牌打得稀爛？
+|journal=36氪
+|url=https://36kr.com/p/1765862924608264
+|text=面對當前的這種窘境，只能感嘆一句：「'''一手好牌，打得稀爛'''！」
+|t=Faced with this predicament, one can only sigh: “'''A good hand, played into the ground'''!”}}</nowiki>}}
+===Test using !===
+{{demom|<nowiki>#* {{quote-journal|zh
+|date=1 June 2022
+|author=子彈財經
+|title=「罰單之王」民生銀行，一手好牌打得稀爛？
+|journal=36氪
+|url=https://36kr.com/p/1765862924608264
+|text=面對當前的這種窘境，只能感嘆一句：「'''一手好牌，打得稀爛'''！」
+|t=Faced with this predicament, one can only sigh: “'''A good hand, played into the ground'''!”}}</nowiki>
+|compare=<nowiki>#* {{User:Benwing2/quote-journal|zh
+|date=1 June 2022
+|author=子彈財經
+|title=「罰單之王」民生銀行，一手好牌打得稀爛？
+|journal=36氪
+|url=https://36kr.com/p/1765862924608264
+|text=!面對當前的這種窘境，只能感嘆一句：「'''一手好牌，打得稀爛'''！」
+|t=Faced with this predicament, one can only sigh: “'''A good hand, played into the ground'''!”}}</nowiki>}}
+===Test using !, mention===
+{{demom|<nowiki>#* {{quote-journal|zh
+|mention=1
+|date=20 June 2019
+|author=壹讀
+|title=為啥有人'''一手好牌，打得稀巴爛'''？
+|journal=網易
+|url=https://www.163.com/dy/article/EI3O5BJQ05373RCT.html
+|text=還有博主說他：「……真的是一把好牌打得稀爛啊！」{{...}}從娛樂圈的角度看蔣勁夫，他或許是'''一手好牌打得稀爛'''，但從平民角度看蔣勁夫，他未嘗不是在快樂做自己。
+|t=Another blogger said of him: “…he really did '''play a winning hand into the ground'''!” {{...}} From an entertainment-industry point of view, Jiang Jinfu may have '''ruined a good hand'''; from an ordinary person’s point of view, he may simply have been living as he pleased.}}</nowiki>
+|compare=<nowiki>#* {{User:Benwing2/quote-journal|zh
+|mention=1
+|date=20 June 2019
+|author=壹讀
+|title=為啥有人'''一手好牌，打得稀巴爛'''？
+|journal=網易
+|url=https://www.163.com/dy/article/EI3O5BJQ05373RCT.html
+|text=!還有博主說他：「……真的是一把好牌打得稀爛啊！」{{...}}從娛樂圈的角度看蔣勁夫，他或許是'''一手好牌打得稀爛'''，但從平民角度看蔣勁夫，他未嘗不是在快樂做自己。
+|t=Another blogger said of him: “…he really did '''play a winning hand into the ground'''!” {{...}} From an entertainment-industry point of view, Jiang Jinfu may have '''ruined a good hand'''; from an ordinary person’s point of view, he may simply have been living as he pleased.}}</nowiki>}}
+===Test of tr_nocap and pagename bolding===
+{{demom|<nowiki>#* {{zh-x|就 能 使 人民 群眾 驚醒 起來，感奮 起來，推動 人民 群眾 走向 團結 和 鬥爭，實行 改造 自己 的 環境。|[…] which awaken the masses, '''fire''' them '''with enthusiasm''' and impel them to unite and struggle to transform their environment.|ref=MaoYanan|tr_nocap=1|pagename=感奮}}</nowiki>
+|compare=<nowiki>#* {{User:Benwing2/quote-book|zh
+|pagename=感奮
+|year=1942
+|author=毛澤東<t:Mao Zedong>
+|title=毛澤東選集<t:Selected Works of Mao Zedong>
+|chapter=在延安文藝座談會上的講話<t:Talks at the Yenan Forum on Literature and Art>
+|text=就 能 使 人民 群眾 驚醒 起來，感奮 起來，推動 人民 群眾 走向 團結 和 鬥爭，實行 改造 自己 的 環境。
+|t=[…] which awaken the masses, '''fire''' them '''with enthusiasm''' and impel them to unite and struggle to transform their environment.}}</nowiki>}}
