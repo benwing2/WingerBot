@@ -39,8 +39,8 @@ local string_utilities_module = "Module:string utilities"
 local table_module = "Module:table"
 local template_parser_module = "Module:template parser"
 local utilities_module = "Module:utilities"
-local uxquote_module = "Module:uxquote"
-local uxquote_templates_module = "Module:uxquote/templates"
+local uxquote_module = "Module:User:Benwing2/uxquote"
+local uxquote_templates_module = "Module:User:Benwing2/uxquote/templates"
 local yesno_module = "Module:yesno"
 
 local concat = table.concat
@@ -3039,28 +3039,33 @@ local function get_args(frame_args, parent_args, require_lang)
 
 	-- First, the "single" params that don't have FOO2 or FOOn versions.
 	local params = {
+		-- basic parameters
 		[deprecated and "lang" or 1] = {required = require_lang, type = "language", sublist = true, default = "und"},
-		["lang2"] = language_sublist,
-		["newversion"] = true,
-		["author"] = list_allow_holes,
+		pagename = true,
+		nocat = boolean,
+		sort = true,
+
+		-- parameters that do have newversion= equivalents (or those equivalents) but that need to be special-cased
+		lang2 = language_sublist,
+		newversion = true,
+		author = list_allow_holes,
 		["2ndauthor"] = true,
 		["trans-author"] = list_allow_holes,
-		["authorlink"] = list_allow_holes,
+		authorlink = list_allow_holes,
 		["2ndauthorlink"] = true,
 		["trans-authorlink"] = list_allow_holes,
-		["first"] = list_allow_holes,
+		first = list_allow_holes,
 		["2ndfirst"] = true,
 		["trans-first"] = list_allow_holes,
-		["last"] = list_allow_holes,
+		last = list_allow_holes,
 		["2ndlast"] = true,
 		["trans-last"] = list_allow_holes,
-		["nocat"] = boolean,
-		["nocolon"] = boolean,
 
 		-- quote params
 		text = true,
 		passage = {alias_of = "text"},
 		tr = true,
+		tr_nocap = boolean,
 		transliteration = {alias_of = "tr", deprecated = true},
 		ts = true,
 		transcription = {alias_of = "ts", deprecated = true},
@@ -3070,9 +3075,7 @@ local function get_args(frame_args, parent_args, require_lang)
 		normalizationurl = {alias_of = "normurl", deprecated = true},
 		sc = script,
 		normsc = script,
-		sort = true,
 		subst = true,
-		footer = true,
 		lit = true,
 		liturl = true,
 		t = true,
@@ -3087,12 +3090,11 @@ local function get_args(frame_args, parent_args, require_lang)
 		lb = {replaced_by = "ll"},
 		ref = {type = "references"},
 		addl = true,
-		mention = boolean,
-		variant = boolean,
-		brackets = boolean,
+
 		-- original quote params
 		origtext = true,
 		origtr = true,
+		origtr_nocap = boolean,
 		origts = true,
 		origurl = true,
 		orignorm = true,
@@ -3108,11 +3110,16 @@ local function get_args(frame_args, parent_args, require_lang)
 		origref = {type = "references"},
 		origaddl = true,
 
+		-- overall formatting params
+		footer = true,
+		mention = boolean,
+		variant = boolean,
+		brackets = boolean,
 		usenodot = boolean,
 		nodot = boolean,
+		nocolon = boolean,
 		inline = boolean,
 		collapsed = boolean,
-
 		asquote = boolean,
 		ascite = boolean,
 	}
@@ -3325,7 +3332,7 @@ local function get_origtext_params(args)
 		origsc = args.origsc
 		orignormsc = args.orignormsc
 	else
-		for _, noparam in ipairs {"origtr", "origts", "origsc", "orignorm", "orignormsc", "origsubst", "origll"} do
+		for _, noparam in ipairs {"origtr", "origtr_nocap", "origts", "origsc", "orignorm", "orignormsc", "origsubst", "origll"} do
 			if args[noparam] then
 				error(("Cannot specify %s= without origtext="):format(noparam))
 			end
@@ -3355,6 +3362,7 @@ local function get_quote(args, is_cite)
 
 		local uxquote_data = {
 			lang = lang,
+			pagename = args.pagename,
 			termlang = termlang,
 			brackets = args.brackets or args.mention,
 			collapsed = args.collapsed,
@@ -3363,7 +3371,7 @@ local function get_quote(args, is_cite)
 			noreq = args.noreq,
 			nocat = is_cite or args.nocat,
 			text = {{text = text, sc = sc,
-					 subst = args.subst, q = args.q, qq = args.qq, l = args.l, ll = args.ll,
+					 subst = args.subst, tr_nocap = args.tr_nocap, q = args.q, qq = args.qq, l = args.l, ll = args.ll,
 					 refs = args.ref, addl = args.addl}},
 			norm = norm and {{text = norm, sc = normsc, url = args.normurl}} or nil,
 			t = gloss and {{text = gloss, url = args.turl}} or nil,
@@ -3373,7 +3381,7 @@ local function get_quote(args, is_cite)
 			orig = origtext and {
 				lang = origtextlang,
 				text = {{text = origtext, sc = origsc, url = args.origurl,
-					 subst = args.origsubst, q = args.origq, qq = args.origqq, l = args.origl, ll = args.origll,
+					 subst = args.origsubst, tr_nocap = args.origtr_nocap, q = args.origq, qq = args.origqq, l = args.origl, ll = args.origll,
 					 refs = args.origref, addl = args.origaddl}},
 				norm = args.orignorm and {{text = args.orignorm, sc = orignormsc, url = args.orignormurl}} or nil,
 				tr = args.origtr,
@@ -3673,7 +3681,7 @@ export.param_groups = {
 		end,
 		control_default_desc = "True if the quoted text is in a non-Latin script and the direct args {{para|tr}} and {{para|transliteration}} are not given.",
 		hyphen_has_meaning = {"origtr"},
-		associated_params = {"subst"}},
+		associated_params = {"subst", "tr_nocap"}},
 	{main = "ts", main_aliases = {"transcription"},
 		control_default = false},
 	-- numeric-type parameters
@@ -3877,7 +3885,7 @@ group's copy control parameter.
 
 Finally, if the boolean {{para|copyorig}} control parameter is true, the following original-text-related parameters are
 copied: {{para|origtext}}, {{para|origurl}}, {{para|orignorm}}, {{para|orignormurl}}, {{para|origq}}, {{para|origqq}},
-{{para|origl}}, {{para|origll}}, {{para|origref}} and {{para|origaddl}}; also {{para|origtr}} and {{para|origsubst}} if
+{{para|origl}}, {{para|origll}}, {{para|origref}} and {{para|origaddl}}; also {{para|origtr}}, {{para|origsubst}} and {{para|origtr_nocap}} if
 control group {{para|tr}} is copied; also {{para|origts}} if control group {{para|ts}} is copied; and also
 {{para|origsc}} and {{para|orignormsc}} if control group {{para|sc}} is copied.
 
@@ -4056,7 +4064,7 @@ function export.call_template(frame, direct_args, parent_args)
 		extend(params_to_copy, {"origtext", "origurl", "orignorm", "orignormurl", "origq", "origqq", "origl", "origll",
 			"origref", "origaddl"})
 		if control_values.copytr then
-			extend(params_to_copy, {"origtr", "origsubst"})
+			extend(params_to_copy, {"origtr", "origsubst", "origtr_nocap"})
 		end
 		if control_values.copyts then
 			extend(params_to_copy, {"origts"})
