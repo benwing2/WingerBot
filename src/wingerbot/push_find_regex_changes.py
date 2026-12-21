@@ -27,10 +27,11 @@ def process_text_on_page(p, contents, prev_comment, origcontents):
             contents_minus_newline = contents_minus_newline[-1]
         msg(contents_minus_newline)
         msg("------- end text --------")
-    if getattr(args, "jobs", 1) > 1 and origcontents is None and p.concurrent_page_exists:
+    jobsval = getattr(args, "jobs", 1) or 1
+    if jobsval > 1 and origcontents is None and p.concurrent_page_exists:
         p.errandmsg("WARNING: Existing page has no original snapshot, skipping")
         return
-    page_exists = (p.concurrent_page_exists if getattr(args, "jobs", 1) > 1 else p.text) and origcontents is not None
+    page_exists = (p.concurrent_page_exists if jobsval > 1 else p.text) and origcontents is not None
     if not page_exists:
         if args.lang_only or args.subset_of_langs or not args.allow_page_creation:
             p.errandmsg(
