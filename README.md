@@ -1,6 +1,6 @@
 This repository contains scripts used in running WingerBot on Wiktionary.
 
-This file will be updated with information on the specific scripts.
+This file describes installation, common editing workflows, and options for faster live retrieval and editing.
 
 # Installation
 
@@ -26,7 +26,7 @@ specify which pages to operate on and whether to save changes (if appropriate). 
 common arguments:
 
 1. `--pages`: Comma-separated list of pages to operate on (with no space after the comma).
-2. `--pagefile`: File containing a list of pages to operate on, one file per line.
+2. `--pagefile`: File containing a list of pages to operate on, one page per line.
 3. `--cats`: Comma-separated list of categories whose pages should be operated on (with no space
    after the comma).
 4. `--category-file`: File containing a list of categories whose pages should be operated on, one
@@ -36,6 +36,333 @@ common arguments:
 6. `--save`: Save changes. Most scripts will not make any changes unless explicitly requested to
    do so.
 7. `--diff`: Show a unified diff of the changes that will or would be made to each file.
+
+# Common editing workflows
+
+The two push scripts are useful when changes are prepared offline rather than generated directly
+by a bot script. Keep an untouched original file, prepare a separate replacement file, and run
+with `--diff` without `--save` first. Both push scripts retrieve live page text before applying
+changes; a dump is useful for discovery but is not the authoritative text for saving.
+
+## Replacing templates or other small pieces of text: `push_manual_changes.py`
+
+Use this workflow when only particular template calls or other literal strings need changing,
+without replacing an entire language section or page.
+
+### Separate original and replacement files
+
+For example, find occurrences of `{{ux}}` and `{{uxi}}` in a Wiktionary XML dump:
+
+```sh
+uv run src/wingerbot/find_template.py --stdin --templates ux,uxi \
+    --output-begin-end < enwiktionary-pages-articles.xml > original.txt
+cp original.txt replacement.txt
+```
+
+For a compressed bzip2 dump, pipe `bzcat enwiktionary-pages-articles.xml.bz2` into the
+same command instead of redirecting the uncompressed XML file. Alternatively, use
+`--pages`, `--pagefile` or `--refs` instead of `--stdin` to search live pages. Use
+`--params` to restrict matches to specified parameters (including `PARAM=VALUE` and
+`PARAM!=VALUE`), or `--template-regex` to match template names by regular expression.
+
+The output contains lines of the following form (illustrative):
+
+```text
+Page 123 example: Found template: <begin> {{ux|en|An example.}} <end>
+```
+
+Edit only the text between `<begin>` and `<end>` in `replacement.txt`, using an editor
+or a local transformation script. Preserve page titles, record boundaries, and the number
+and relative order of records for each page in both files. The script pairs records by
+page title and occurrence order, not by the printed page index. Unchanged records can remain
+in both files; pages with no effective changes are filtered out. If removing records, remove
+corresponding records from both files, or omit an entire page from the replacement file.
+Embedded newlines are normally encoded as literal `\n` in these records.
+
+Preview and then save:
+
+```sh
+uv run src/wingerbot/push_manual_changes.py --origfile original.txt \
+    --direcfile replacement.txt --comment 'update usage examples' --diff
+uv run src/wingerbot/push_manual_changes.py --origfile original.txt \
+    --direcfile replacement.txt --comment 'update usage examples' --save
+```
+
+The script applies literal replacements to the current page, preserving unrelated changes
+elsewhere in it. It warns when the old string cannot be found, when a replacement is already
+present, or when the observed length change suggests multiple replacements. These warnings
+are not necessarily fatal: a page can be partially changed, and a literal replacement can
+replace every occurrence of a string. Inspect warnings and diffs before saving. Use
+`--full-lines` to require a match of an entire line, `--include-what-changed` to include
+replacement details in edit summaries, and `--no-undo-slash-newline` or
+`--undo-slash-newline-in-repl-only` to control decoding of escaped newlines.
+
+### Single directive file
+
+Instead of `--output-begin-end`, use `--output-from-to` with `find_template.py` or
+`find_regex.py`. The resulting records contain `<from> OLD <to> OLD <end>`. Change the
+second copy to the desired text, leaving the first copy intact. For example:
+
+```text
+Page 123 example: Found match: <from> {{ux|en|An example.}} <to> {{ux|en|An improved example.}} <end>
+```
+
+Pass this file as `--direcfile` without `--origfile`. An optional `<comment> COMMENT <endcom>`
+can supply an embedded edit summary. Prefer the split-file workflow for multiple replacements
+on the same page: the current single-file callback has a limitation when changes for one page
+are spread across multiple directive records. Group them in one record or use split files.
+
+### Selecting a range of changes
+
+The optional positional arguments `start` and `end` are inclusive page indices. For the
+normal directive-derived page list, these refer to the candidate pages after grouping by title
+and (in split-file mode) filtering out unchanged or unmatched pages, not to the original dump
+indices or physical directive-file lines. For example, append `100 199` to process 100 candidate
+pages. Keep the input files and selection options fixed when splitting a run into ranges.
+
+`--start-line N` and `--end-line N` restore directive-file line selection when needed for older
+workflows. In split-file mode they restrict the replacement file only; a partial set of records
+for a page can therefore fail the occurrence-count check against the original file.
+
+## Replacing full pages or language sections: `push_find_regex_changes.py`
+
+Use this workflow when changes are easier to make in context, or span multiple lines or
+sections. Unlike the literal replacement workflow, the push script checks the original text
+against the current text of the page or relevant language section before replacing it.
+
+### Whole pages
+
+```sh
+uv run src/wingerbot/find_regex.py --pagefile pages.txt --text \
+    -e 'old expression' > original-pages.txt
+cp original-pages.txt replacement-pages.txt
+```
+
+`-e`/`--regex` selects matching pages using Python regular expressions in multiline mode.
+Omit the regex with `--text` to retrieve all selected pages. Use `--stdin` with an XML dump
+for offline discovery, or `--preload 100` with an explicit live page list for faster retrieval.
+`--not` selects nonmatching text; `--only-first-match` limits match reporting.
+
+The output includes blocks like:
+
+```text
+Page 123 example: -------- begin text --------
+==English==
+... original Wikicode ...
+-------- end text --------
+```
+
+Edit the Wikicode inside the blocks in the replacement file. Preserve the page identifiers
+and begin/end marker lines. Keep diagnostic output separate from the Wikicode blocks.
+Then preview and save:
+
+```sh
+uv run src/wingerbot/push_find_regex_changes.py --origfile original-pages.txt \
+    --direcfile replacement-pages.txt --comment 'update entries' --diff
+uv run src/wingerbot/push_find_regex_changes.py --origfile original-pages.txt \
+    --direcfile replacement-pages.txt --comment 'update entries' --save
+```
+
+If the current normalized page text differs from the original, the script skips the page
+rather than overwriting intervening changes. If the intended replacement is already present,
+it also skips the page. Keep `--origfile` for edits to existing pages. Do not use
+`--allow-page-creation` for ordinary editing; it is intended for deliberate new-page creation.
+
+### One language section
+
+```sh
+uv run src/wingerbot/find_regex.py --pagefile pages.txt --lang Spanish --text \
+    -e 'old expression' > original-spanish.txt
+cp original-spanish.txt replacement-spanish.txt
+# Edit replacement-spanish.txt locally.
+uv run src/wingerbot/push_find_regex_changes.py --origfile original-spanish.txt \
+    --direcfile replacement-spanish.txt --lang-only Spanish \
+    --comment 'update Spanish entries' --diff
+```
+
+After reviewing, repeat with `--save`. `--lang Spanish` restricts discovery and exported
+text to the Spanish section, including its language heading. `--lang-only Spanish` tells
+the push script to replace just that section, leaving other languages alone. Do not omit
+this option when pushing a single-language export. Use `--origfile-no-lang-header` only
+for a specially prepared headerless section workflow, not for normal `find_regex.py` output.
+
+For multiple selected languages, `find_regex.py --lang Spanish,Portuguese --text` and
+`push_find_regex_changes.py --subset-of-langs` are the corresponding options. The original
+and replacement blocks must contain the same languages in the same order. The current
+multi-language replacement path should be tested carefully on a small sample before saving;
+prefer separate single-language runs when practical.
+
+The push script can also read embedded summaries in `Would save with comment = ...` or
+`Skipped, no changes; previous comment = ...` lines preceding the corresponding text block.
+`--comment` supplements these summaries; `--comment-only-when-no-existing` uses it only as
+a fallback. Supply a summary if none is embedded.
+
+By default, the script iterates replacement-file blocks, using their embedded page indices
+for positional range selection. This differs from the filtered candidate numbering of
+`push_manual_changes.py`. An explicit `--pagefile` or `--pages` selects live pages instead;
+only pages with matching replacement records are changed.
+
+# Faster live retrieval and editing
+
+## Read-only batch preloading
+
+Scripts using the shared live-page iterator (including `find_template.py` and `find_regex.py`)
+can use `--preload N`, where N is 1–500, to retrieve revision text in batches instead of
+one API request per page. It requires an explicit `--pages` or `--pagefile` source and cannot
+be combined with `--save`, `--jobs`, dump input, categories or references.
+
+```sh
+uv run src/wingerbot/find_regex.py --pagefile pages.txt --preload 500 --text > pages-export.txt
+```
+
+Start with a smaller batch if pages are unusually large. In one 15,202-page retrieval test,
+batch size 500 took about 37 seconds; actual performance depends on page size and the server.
+Omit `--preload` to use ordinary individual reads.
+
+## Experimental concurrent editing
+
+Both push scripts support `--jobs N` (1–3). Omitting it retains the legacy execution path;
+`--jobs 1` explicitly selects the new sequential path, while 2 or 3 permits simultaneous
+page processing and saving. Other scripts do not automatically support concurrent editing
+just because they use the common argument parser.
+
+The new path is currently restricted to Pywikibot 11.10.0 and an existing cookie-based
+login (not OAuth). Log in normally before using it. It uses separate HTTP sessions for
+workers, a bounded queue, and rejects duplicate submitted page titles. It checks bot-exclusion
+templates before saving and supplies base revision ID and timestamp, authenticated-user
+assertions and page-existence protections to the edit API. Edit conflicts are reported rather
+than blindly retried. These safeguards do not make incorrect offline transformations safe.
+Dry runs do not save or perform the save-time bot-exclusion check.
+
+```sh
+uv run src/wingerbot/push_manual_changes.py --origfile original.txt \
+    --direcfile replacement.txt --comment 'update usage examples' --jobs 3 --diff 1 100
+```
+
+Use a small dry run and then a small live run before a large job. Only use concurrency within
+your bot authorization and Wikimedia API limits. Do not run several concurrent jobs in
+parallel to bypass the worker limit.
+
+## Preloading during editing
+
+`--edit-preload N` (1–50) requires explicit `--jobs` and can be used for dry runs or saves.
+It preloads revision text and template metadata together, so Pywikibot can perform its
+normal bot-exclusion checks without a separate template-enumeration request per page.
+Each batch is fully retrieved before processing and outstanding edits are drained before
+the next batch is fetched. API continuation can require additional requests. The revision
+used for conflict protection is the revision associated with the preloaded text.
+
+Supported sources are explicit live `--pages` or `--pagefile` lists and the default candidate
+list of `push_manual_changes.py`. For `push_find_regex_changes.py`, supply an explicit live
+page list; its default replacement-block iterator does not support editing preloads.
+Do not combine `--edit-preload` with `--preload` or dump/category/reference input.
+
+```sh
+uv run src/wingerbot/push_manual_changes.py --origfile original.txt \
+    --direcfile replacement.txt --comment 'update usage examples' \
+    --jobs 3 --edit-preload 10 --diff 1 100
+```
+
+Batch size 10 is a conservative starting point. In successful 200-edit tests with three
+workers, preloading reduced API requests from 600 to 208–220, and internal execution time
+from about 71 seconds to 55–59 seconds. Larger batches did not consistently improve total
+shell wall time. Network failures have occurred during testing; do not treat the feature
+as fully reliable for unattended editing yet.
+
+## Edit journals and resuming interrupted runs
+
+For large live jobs, use `--edit-journal FILE` with `--jobs` and `--save`. The file must not
+already exist for a new run. It is an append-only UTF-8 JSON Lines ledger, flushed and
+synchronized to disk after each record. For example:
+
+```sh
+uv run src/wingerbot/push_manual_changes.py --origfile original.txt \
+    --direcfile replacement.txt --comment 'update usage examples' \
+    --jobs 3 --edit-preload 10 --save --edit-journal edits.jsonl 1 100
+```
+
+Records contain a page title and status, e.g.:
+
+```json
+{"title": "example", "status": "started"}
+{"title": "example", "status": "saved"}
+```
+
+Other possible statuses include `unchanged-or-skipped`, `skipped`, `bot-excluded`,
+`conflict` and `failed-or-uncertain`. Cancelled or unsubmitted pages may have no record.
+The final summary also counts failures, cancellations and previously saved pages.
+
+Resume by repeating the same command with `--resume-edits`. Confirmed saves in the ledger
+are skipped; other selected pages are revalidated against live text. Keep the same wiki,
+account, original/replacement files, transformation and selection arguments: the ledger
+stores titles and statuses, not fingerprints of inputs or the target wiki.
+
+If a page's last record is `started` or `failed-or-uncertain`, resumption is blocked until
+you inspect its live revision/history. After reviewing all such pages, add
+`--reviewed-uncertain` together with `--resume-edits` to permit revalidation. This flag is
+not proof that an edit failed and does not override normal revision checks. Do not reuse
+one journal for unrelated runs or share it between simultaneous processes.
+
+To list the latest recorded non-success status per page using `jq`:
+
+```sh
+jq -s 'group_by(.title) | map(last) | .[] | select(.status != "saved")' edits.jsonl
+```
+
+## Backoff, failures and timeouts
+
+Workers share a cooldown when MediaWiki explicitly rejects a request with `maxlag` or
+`ratelimited` (and no edit result). Up to four retries use minimum delays of 5, 10, 20 and
+40 seconds, respecting a longer valid `Retry-After` up to 300 seconds. Other unexpected
+API/HTTP responses and network failures stop the run; already in-flight edits can finish.
+
+The current implementation does not automatically reconcile ambiguous saves. In particular,
+a read timeout can occur after MediaWiki commits an edit. Pywikibot may attempt its own
+retry after a network exception, but the stopped session wrapper rejects further requests.
+The resulting `Concurrent run stopped; request not sent` message can obscure the original
+failure and does not establish that the preceding edit was never sent. Inspect earlier
+errors and live page history before resuming. Safe connection-timeout retries, automatic
+reconciliation and more precise failure statuses are not yet implemented.
+
+For slow pages, consider setting the following in `~/.pywikibot/user-config.py`:
+
+```python
+socket_timeout = (15, 120)  # connection timeout, read timeout (seconds)
+```
+
+This allows longer for slow responses but also delays detection of stalled requests.
+It does not change server-side timeouts. Retain appropriate throttling (e.g.
+`minthrottle = 0.1`, `maxthrottle = 1`, `put_throttle = 0` where permitted), and use a
+positive `maxlag` (e.g. 5) if you want MediaWiki to reject requests during replication lag.
+The legacy configuration example below uses `maxlag = 0`; do not interpret that as a
+requirement for concurrent editing.
+
+## Timing and diagnostics
+
+Concurrent runs print result counts and elapsed time, followed by timing summaries with
+sample count (`n`), cumulative duration (`total`), median and 95th percentile (`p95`).
+
+| Timing | Meaning |
+| --- | --- |
+| `HTTP request` | All instrumented HTTP attempts, including failed attempts |
+| `HTTP API action=...` | Same attempts grouped by API operation and selected property names |
+| `read` | Retrieval of page text by the worker (usually cached when preloading) |
+| `process` | Local callback and processing of its result |
+| `prepare-save` | Bot-exclusion check and assignment of replacement text |
+| `save` | Synchronous save call, including its overhead |
+| `backoff requested` | Requested cooldown durations, not actual worker wait time |
+
+HTTP operation labels omit titles, page text, credentials and tokens. The aggregate HTTP
+line overlaps the operation-specific lines; do not add them together. Worker timings overlap
+one another, so cumulative durations can exceed elapsed wall time. Initialization and cleanup
+can add time outside the reported concurrent interval. Page output is buffered and emitted
+in submission order, so a slow early page can delay visible messages from other workers.
+
+Run the offline concurrent-edit tests with:
+
+```sh
+uv run python -m unittest discover -s src/wingerbot -p test_concurrent_edit.py -v
+```
 
 # Setting up Pywikibot
 
