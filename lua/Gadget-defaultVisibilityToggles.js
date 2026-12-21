@@ -3,15 +3,15 @@
 
 (function defaultVisibilityTogglesIIFE() {
 	"use strict";
-	
+
 	if (window.noDefaultVisibilityToggles) return;
-	
+
 	/* == NavBars == */
 	var NavigationBarHide = "hide ▲";
 	var NavigationBarShow = "show ▼";
-	
+
 	var nbsp = "\u00a0";
-	
+
 	// Check if an element has been activated with a toggle.
 	// For convenience, this has the side effect of marking the element as having
 	// a toggle, if it is not already marked.
@@ -24,11 +24,11 @@
 		}
 		element.isToggleified = true;
 	}
-	
+
 	function getToggleCategory(element, defaultCategory) {
 		if ($(element).find("table").first().is(".translations"))
 			return "translations";
-		
+
 		var heading = element;
 		while ((heading = heading.previousElementSibling)) {
 			// tagName is always uppercase:
@@ -60,15 +60,15 @@
 			} else if (num)
 				break;
 		}
-		
+
 		return defaultCategory;
 	}
-	
+
 	function createNavToggle(navFrame) {
 		if (checkAndSetToggleified(navFrame) || navFrame.classList.contains('no-collapse')) {
 			return;
 		}
-		
+
 		var navHead, navContent;
 		for (var i = 0, children = navFrame.childNodes; i < children.length; ++i) {
 			var child = children[i];
@@ -82,21 +82,21 @@
 		}
 		if (!(navHead && navContent))
 			return;
-		
+
 		// Step 1, don't react when a subitem is clicked.
 		$(navHead).find("a").on("click", function (e) {
 			e.stopPropagation();
 			e.stopImmediatePropagation();
 		});
-				
+
 		// Step 2, toggle visibility when bar is clicked.
 		// NOTE This function was chosen due to some funny behaviour in Safari.
 		var $navToggle = $("<a>").attr("role", "button").attr("tabindex", "0");
-		
+
 		$("<span>").addClass("NavToggle").attr("data-nosnippet", "")
 			.append($navToggle)
 			.prependTo(navHead);
-		
+
 		navHead.style.cursor = "pointer";
 		var toggleCategory = $(navFrame).data("toggle-category")
 			|| getToggleCategory(navFrame, "other boxes");
@@ -113,29 +113,29 @@
 			},
 			$(navFrame).is("[data-toggle-show-default]"));
 	}
-	
+
 	function createNavToggleForInflectionTable(it) {
 		if (checkAndSetToggleified(it)) {
 			return;
 		}
-		
+
 		// The table caption is the clickable element
 		var itCaption = $(it).find("caption").get(0);
-		
+
 		// Step 1, don't react when a subitem is clicked.
 		$(itCaption).find("a").on("click", function (e) {
 			e.stopPropagation();
 			e.stopImmediatePropagation();
 		});
-				
+
 		// Step 2, toggle visibility when bar is clicked.
 		// NOTE This function was chosen due to some funny behaviour in Safari.
 		var $navToggle = $("<a>").attr("role", "button").attr("tabindex", "0");
-		
+
 		$("<span>").addClass("NavToggle").attr("data-nosnippet", "")
 			.append($navToggle)
 			.prependTo(itCaption);
-		
+
 		itCaption.style.cursor = "pointer";
 		var toggleCategory = $(it).data("toggle-category")
 			|| getToggleCategory(it, "other boxes");
@@ -153,7 +153,7 @@
 				}
 			},
 			$(it).is("[data-toggle-show-default]"));
-			
+
 		// Check to see if we are on a browser that is known to support
 		// visibility: collapse, which permits inflection table headings to wrap.
 		// WebKit needs to be special-cased, as technically it does support
@@ -173,12 +173,12 @@
 			$("<span>").addClass("no-vc-spacer").appendTo(itCaption);
 		}
 	}
-	
+
 	/* ==Hidden Quotes== */
 	function setupHiddenQuotes(li) {
 		if (checkAndSetToggleified(li))
 			return;
-		
+
 		let HQToggleButton, liComp, dl;
 
 		function show() {
@@ -189,7 +189,7 @@
 			HQToggleButton.text("quotations ▼");
 			$(li).children("ul").hide();
 		}
-		
+
 		for (const liComp of li.childNodes) {
 			// Look at each component of the definition.
 			if (liComp.tagName === "DL" && !dl)
@@ -205,35 +205,35 @@
 			}
 		}
 	}
-	
+
 	/* == View Switching == */
-	
+
 	function viewSwitching(rootElement) {
 		if (checkAndSetToggleified(rootElement)) {
 			return;
 		}
-		
+
 		var $rootElement = $(rootElement);
 		var showButtonText = $rootElement.data("vs-showtext") || "more ▼";
 		var hideButtonText = $rootElement.data("vs-hidetext") || "less ▲";
-		
+
 		var toSkip = $rootElement.find(".vsSwitcher").find("*");
 		var elemsToHide = $rootElement.find(".vsHide").not(toSkip);
 		var elemsToShow = $rootElement.find(".vsShow").not(toSkip);
 		// Opt-in inline details retain their layout space while collapsed.
 		var elemsToReserve = elemsToHide.filter(".vsReserveSpace");
 		elemsToHide = elemsToHide.not(elemsToReserve);
-		
+
 		// Find the element to place the toggle button in.
 		var toggleElement = $rootElement.find(".vsToggleElement").not(toSkip).first();
-		
+
 		// The toggleElement becomes clickable in its entirety, but
 		// we need to prevent this if a contained link is clicked instead.
 		toggleElement.find("a").on("click", function (e) {
 			e.stopPropagation();
 			e.stopImmediatePropagation();
 		});
-		
+
 		// Add the toggle button.
 		var toggleButton = $("<a>").attr("role", "button").attr("tabindex", "0");
 		// Give the example-details button the intrinsic width of the wider label.
@@ -253,26 +253,26 @@
 			}
 			toggleButton.attr("aria-expanded", String(expanded));
 		}
-		
+
 		$("<span>").addClass("NavToggle").attr("data-nosnippet", "").append(toggleButton).prependTo(toggleElement);
-		
+
 		// Determine the visibility toggle category (for the links in the bar on the left).
 		var toggleCategory = $rootElement.data("toggle-category");
 		if (!toggleCategory) {
 			var classNames = $rootElement.attr("class").split(/\s+/);
-			
+
 			for (var i = 0; i < classNames.length; ++i) {
 				var className = classNames[i].split("-");
-				
+
 				if (className[0] == "vsToggleCategory") {
 					toggleCategory = className[1];
 				}
 			}
 		}
-		
+
 		if (!toggleCategory)
 			toggleCategory = "others";
-		
+
 		// Register the visibility toggle.
 		toggleElement.css("cursor", "pointer");
 		toggleElement.on("click", window.VisibilityToggles.register(toggleCategory,
@@ -290,32 +290,32 @@
 			},
 			$rootElement.is("[data-toggle-show-default]")));
 	}
-	
+
 	/* ==List switching== */
 	function enableListSwitchGeneric(rootElement) {
 		if (checkAndSetToggleified(rootElement)) {
 			return;
 		}
-		
+
 		var $rootElement = $(rootElement);
-		
+
 		// Create a toggle button.
 		var $toggleElement = $("<div>").addClass("list-switcher-element");
 		var $navToggle = $("<span>").addClass("NavToggle").attr("data-nosnippet", "");
 		var $toggleButton = $("<a>").attr("role", "button").attr("tabindex", "0");
-		
+
 		// Add the toggle button to the DOM tree.
 		$navToggle.append($toggleButton).prependTo($toggleElement);
 		$toggleElement.insertAfter($rootElement);
 		$toggleElement.show();
-		
+
 		// Determine the visibility toggle category (for the links in the bar on the
 		// left). It will either be the value of the "data-toggle-category"
 		// attribute or will be based on the text of the closest preceding
 		// fourth-to-sixth-level header.
 		var toggleCategory = $rootElement.data("toggle-category")
 			|| getToggleCategory($rootElement[0], "other lists");
-		
+
 		// Determine the text for the $toggleButton.
 		var showButtonText = "show more ▼";
 		var hideButtonText = "show less ▲";
@@ -338,11 +338,11 @@
 		}
 		if (numItems) {
 			showButtonText = "show all " + numItems + " ▼";
-			hideButtonText = "show fewer ▲";	
+			hideButtonText = "show fewer ▲";
 		}
-		
+
 		var collapsible = true;
-		
+
 		// Register the visibility toggle.
 		$toggleElement.on("click", window.VisibilityToggles.register(toggleCategory,
 			function show() {
@@ -360,7 +360,7 @@
 				}
 			},
 			$rootElement.is("[data-toggle-show-default]")));
-			
+
 		// Register a resize observer to see if we need to keep the
 		// show/hide toggle visible
 		var termList = rootElement.querySelector(':scope > .term-list');
@@ -370,14 +370,14 @@
 				if (entry) {
 					var boxSize = entry.contentBoxSize;
 					var height = boxSize ? (boxSize[0] || boxSize).blockSize : entry.contentRect.height;
-					
+
 					// Work out what the max-height would be, in pixels
 					// As a hack, this value is stored in the CSS `bottom`
 					// property, as `max-height` is only in place when
 					// the list is collapsed, but we need to do this check
 					// even when the list is not collapsed
 					var maxHeightPx = parseFloat(getComputedStyle(rootElement).bottom);
-					
+
 					// If box height is less than its max height + 20 px, suppress
 					// collapsibility. The 20 px buffer prevents the situation where
 					// clicking "show more" expands the box by just a few pixels
@@ -398,11 +398,11 @@
 					}
 				}
 			});
-			
+
 			resizeObserver.observe(termList);
 		}
 	}
-	
+
 	// based on [[User:Erutuon/scripts/semhide.js]], [[User:Jberkel/semhide.js]],
 	// [[User:Ungoliant_MMDCCLXIV/synshide.js]]
 	function setupNyms(index, dlTag) {
@@ -410,7 +410,7 @@
 		var relationClasses = [ "synonym", "antonym", "hypernym", "hyponym", "meronym",
 								"holonym", "troponym", "comeronym", "coordinate-term",
 								"near-synonym", "imperfective", "perfective", "alternative-form" ];
-		
+
 		var relations = $(dlTag).find("dd > .nyms").get().filter(
 			function(element) {
 				return Array.prototype.some.call(element.classList, function (className) {
@@ -420,7 +420,7 @@
 					}
 				});
 			});
-		
+
 		function setupToggle(elements, category, visibleByDefault) {
 			if (elements.length === 0) return null;
 			var toggler = $("<a>").attr("role", "button").attr("tabindex", "0");
@@ -429,7 +429,7 @@
 				return e.dataset.relationClass.replace("-", " ") +
 						(linkCount > 1 ? "s" : "");
 			}).join(", ");
-			
+
 			function show() {
 				toggler.text(text + nbsp + "▲");
 				$(dlTag).show();
@@ -443,33 +443,33 @@
 					$(elements).hide();
 				}
 			}
-		
+
 			$(dlTag).before($("<span>")
 				.addClass("nyms-toggle")
 				.attr("data-nosnippet", "")
 				.append(toggler)
 				.css("margin-left", "5px"));
-				
+
 			toggler.click(window.VisibilityToggles.register(category, show, hide, visibleByDefault));
 		}
-		
+
 		var synonyms = relations.filter(function (e) {
 			return ["synonym", "antonym", "near-synonym", "coordinate-term", "alternative-form"].indexOf(e.dataset.relationClass) !== -1;
 		});
 		var other = relations.filter(function (e) { return synonyms.indexOf(e) === -1; });
-		
+
 		setupToggle(synonyms, "synonyms", true /* show by default  */);
 		setupToggle(other, "semantic relations");
 	}
-	
-	
+
+
 	function setupUsageExampleCollapses(index, dlTag) {
 		var usexTags = $(dlTag).find("dd > .h-usage-example").get();
-		
+
 		function setupToggle(elements, category, visibleByDefault) {
 			if (elements.length === 0) return null;
 			var toggler = $("<a>").attr("role", "button").attr("tabindex", "0");
-			
+
 			function show() {
 				toggler.text(category + nbsp + "▲");
 				$(dlTag).show();
@@ -483,30 +483,30 @@
 					$(elements).hide();
 				}
 			}
-		
+
 			$(dlTag).before($("<span>")
 				.addClass("nyms-toggle")
 				.append(toggler)
 				.css("margin-left", "5px"));
-				
+
 			toggler.click(window.VisibilityToggles.register(category, show, hide, visibleByDefault));
 		}
-		
+
 		var collocations = usexTags.filter(function (e) {
 			return $(e).hasClass("collocation");
 		});
 		var usexes = usexTags.filter(function (e) { return collocations.indexOf(e) === -1; });
-		
+
 		setupToggle(usexes, "usage examples", true /* show by default */);
 		setupToggle(collocations, "collocations", true /* show by default */);
 	}
-	
-	
+
+
 	window.createNavToggle = createNavToggle;
 	window.setupHiddenQuotes = setupHiddenQuotes;
 	window.viewSwitching = viewSwitching;
 	window.getToggleCategory = getToggleCategory;
-	
+
 	/* == Apply four functions defined above == */
 	mw.hook("wikipage.content").add(function($content) {
 		// NavToggles
@@ -516,14 +516,14 @@
 		$(".inflection-table-collapsible", $content).each(function(){
 			createNavToggleForInflectionTable(this);
 		});
-		
+
 		// order nyms -> usexes -> quotes, to match the conventional order in entries
-		
+
 		// synonyms and such under definitions
 		// if (mw.config.get("wgNamespaceNumber") === 0) {
 			$("dl:has(dd > .nyms)", $content).each(setupNyms);
 		// }
-		
+
 		// usage examples and collocations
 		var namespaceNumber = mw.config.get("wgNamespaceNumber");
 		if (window.defaultVisibilityTogglesForUsageExamples) {
@@ -531,7 +531,7 @@
 				$("ol > li dl:has(dd > .h-usage-example)", $content).each(setupUsageExampleCollapses);
 			}
 		}
-	
+
 		// quotes
 		if (namespaceNumber === 0 || namespaceNumber === 100 || namespaceNumber === 118) {
 			// First, find all the ordered lists, i.e. all the series of definitions.
@@ -539,18 +539,18 @@
 				setupHiddenQuotes(this);
 			});
 		}
-	
+
 		//view switching
 		$(".vsSwitcher", $content).each(function(){
 			viewSwitching(this);
 		});
-	
+
 		// list switching
 		$(".list-switcher", $content).each(function () {
 			enableListSwitchGeneric(this);
 		});
 	});
-	
+
 	jQuery(mw).on("LivePreviewDone", function (ev, sels) {
 		var ols = jQuery(sels.join(",")).find("ol");
 		for (var i = 0; i < ols.length; i++) {
