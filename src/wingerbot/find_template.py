@@ -2,10 +2,16 @@
 
 import re
 from collections import defaultdict
+from itertools import groupby
 from dataclasses import dataclass
 
 from wingerbot import blib
 from wingerbot.blib import getparam, msg, tname, pname, pvalue
+
+counted_templates = defaultdict(int)
+counted_param_occurrences_by_template = defaultdict(lambda: defaultdict(int))
+counted_param_values_by_template = defaultdict(lambda: defaultdict(lambda: defaultdict(int)))
+pages_with_template_count = defaultdict(int)
 
 def process_text_on_page(p):
     text_may_contain_template = False
@@ -33,6 +39,7 @@ def process_text_on_page(p):
         tn = tname(t)
         if tn in templates or args.template_regex and re.search(args.template_regex, tn):
             counted_templates[tn] += 1
+            pages_with_template_count[p.title] += 1
             counted_param_values = counted_param_values_by_template[tn]
             def output_found(gloss, pn, pv):
                 gloss = gloss.replace("\n", r"\n")
@@ -142,6 +149,8 @@ have a specific value. If '*', check for all params. If omitted, output all temp
 )
 parser.add_argument("--count", action="store_true", help="""Output count of occurrences of params.""")
 parser.add_argument("--count-values", action="store_true", help="""Output count of each value of each parameter occurrence.""")
+parser.add_argument("--pages-with-template-count-maxlines", type=int, default=20,
+    help="""Maximum number of lines to output when outputting pages with the most templates.""")
 parser.add_argument("--negate", help="""Check if any params NOT in '--params' are present.""", action="store_true")
 parser.add_argument(
     "--output-from-to",
@@ -227,11 +236,6 @@ if args.negate:
         if paramspec.cond != "present":
             raise ValueError("When --negate is given, PARAM=VALUE, PARAM!=VALUE, !PARAM specs not currently supported")
 
-counted_templates = defaultdict(int)
-counted_param_occurrences_by_template = defaultdict(lambda: defaultdict(int))
-counted_param_values_by_template = defaultdict(lambda: defaultdict(lambda: defaultdict(int)))
-
-
 blib.do_pagefile_cats_refs(
     args,
     start,
@@ -243,6 +247,18 @@ blib.do_pagefile_cats_refs(
 msg("Templates seen:")
 for template, count in sorted(counted_templates.items(), key=lambda x: -x[1]):
     msg("  %-40s = %s" % (template, count))
+msg("")
+msg("------------------------------------------------------------------------")
+msg("Pages with most templates:")
+countlines = 0
+for count, pages_and_counts_with_count in groupby(
+    sorted(pages_with_template_count.items(), key=lambda x:-x[1]), key=lambda x:x[1]
+):
+    pages_with_count = [page for page, _ in pages_and_counts_with_count]
+    msg("%5s = %s" % (count, ",".join(pages_with_count)))
+    countlines += 1
+    if countlines >= args.pages_with_template_count_maxlines:
+        break
 
 def template_name(tn):
     if tn is None:
