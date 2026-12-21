@@ -568,7 +568,8 @@ local function safe_measurement(text)
 			local key, value, tail = attrs:match('^%s+([%w%-]+)%s*=%s*"([^"]*)"(.*)$')
 			if not key or value:find("[<>{}%[%]\127]") or not (key == "class" or key == "lang" or key == "dir" or
 				key == "title" or key == "data-sep" or key == "data-close" or
-				key == "style" and (value == "font-style:normal" or value == "white-space:pre-wrap")) then
+				key == "style" and (value:match("^%s*font%-style%s*:%s*normal%s*;?%s*$") or
+					value:match("^%s*white%-space%s*:%s*pre%-wrap%s*;?%s*$"))) then
 				reject("unsupported-attribute-or-value")
 				break
 			end
@@ -919,15 +920,17 @@ function export.format_uxquote(data)
 	-- Other caller-supplied classes may have layout or gadget side effects.
 	if layout == "auto" and layout_annotations and not collapsing and
 			(not data.class or data.class == "collocation") and not audio then
-		local measurement, reason = safe_measurement(render(true))
+		local measurement_text = render(true)
+		local measurement, reason = safe_measurement(measurement_text)
 		if measurement then
 			result = div("usex-auto-measured",
 				'<div class="usex-auto usex-auto-measure' .. (data.class and " " .. data.class or "") ..
 				'" aria-hidden="true" style="display:none">' .. measurement .. "</div>" ..
 				div("usex-auto-query", result))
 		else
-			-- Temporary diagnostic: only fixed reason strings, never caller text.
-			result = result:gsub("^<div ", '<div data-usex-measure-rejected="' .. reason .. '" ', 1)
+			-- [[Special:WhatLinksHere/Wiktionary:Tracking/uxquote/unsafe-wikitext]]
+			track("unsafe-wikitext", reason)
+			mw.log("uxquote: Unsafe wikitext for measurement (" .. reason .. "):\n" .. measurement_text)
 		end
 	end
 	return result .. require(utilities_module).format_categories(categories, lang, sortkey)
