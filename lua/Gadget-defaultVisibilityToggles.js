@@ -322,7 +322,7 @@
 		var numItems;
 		// special handling for [[Module:collapsible category tree]]
 		var $categoryTreeTag = $rootElement.children(".CategoryTreeTag");
-		if ($categoryTreeTag) {
+		if ($categoryTreeTag.length) {
 			if ($categoryTreeTag.attr("data-pages-left-over") !== "0") {
 				// some category members are omitted from the list (MediaWiki limitation)
 				// just use basic "show more/less" in this case for now, this is a big change
@@ -341,18 +341,22 @@
 			hideButtonText = "show fewer ▲";	
 		}
 		
+		var collapsible = true;
+		
 		// Register the visibility toggle.
 		$toggleElement.on("click", window.VisibilityToggles.register(toggleCategory,
 			function show() {
 				$toggleButton.text(hideButtonText);
 				if (rootElement) {
 					rootElement.classList.remove("list-switcher-collapsed");
+					rootElement.classList.remove("list-switcher-collapsibility-suppressed");
 				}
 			},
 			function hide() {
 				$toggleButton.text(showButtonText);
 				if (rootElement) {
-					rootElement.classList.add("list-switcher-collapsed");
+					rootElement.classList.add(collapsible ? "list-switcher-collapsed" :
+						"list-switcher-collapsibility-suppressed");
 				}
 			},
 			$rootElement.is("[data-toggle-show-default]")));
@@ -362,7 +366,11 @@
 		var termList = rootElement.querySelector(':scope > .term-list');
 		if (termList && window.ResizeObserver) {
 			var resizeObserver = new ResizeObserver(function(entries) {
-				if (entries[0] && entries[0].contentBoxSize[0]) {
+				var entry = entries[0];
+				if (entry) {
+					var boxSize = entry.contentBoxSize;
+					var height = boxSize ? (boxSize[0] || boxSize).blockSize : entry.contentRect.height;
+					
 					// Work out what the max-height would be, in pixels
 					// As a hack, this value is stored in the CSS `bottom`
 					// property, as `max-height` is only in place when
@@ -373,13 +381,15 @@
 					// If box height is less than its max height + 20 px, suppress
 					// collapsibility. The 20 px buffer prevents the situation where
 					// clicking "show more" expands the box by just a few pixels
-					if (entries[0].contentBoxSize[0].blockSize <= maxHeightPx + 20) {
+					if (height <= maxHeightPx + 20) {
+						collapsible = false;
 						$toggleElement.hide();
 						if (rootElement.classList.contains("list-switcher-collapsed")) {
 							rootElement.classList.remove("list-switcher-collapsed");
 							rootElement.classList.add("list-switcher-collapsibility-suppressed");
 						}
 					} else {
+						collapsible = true;
 						$toggleElement.show();
 						if (rootElement.classList.contains("list-switcher-collapsibility-suppressed")) {
 							rootElement.classList.remove("list-switcher-collapsibility-suppressed");
