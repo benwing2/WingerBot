@@ -2,11 +2,16 @@ local export = {}
 
 local en_utilities_module = "Module:en-utilities"
 local m_string_utilities = require("Module:string utilities")
+local m_table = require("Module:table")
 
 local umatch = m_string_utilities.match
 local uupper = m_string_utilities.upper
 local ulower = m_string_utilities.lower
 local pattern_escape = m_string_utilities.pattern_escape
+local list_to_set = m_table.listToSet
+local dump = mw.dumpObject
+
+local insert = table.insert
 local unpack = unpack or table.unpack -- Lua 5.2 compatibility
 
 --[==[
@@ -194,6 +199,238 @@ function export.add_inflection_labels(data)
 		end
 	end
 end
+
+
+local recognized_label_fields = list_to_set {
+	"additional",
+	"breadcrumb",
+	"breadcrumb_base",
+	"breadcrumb_key",
+	"breadcrumb_and_first_sort_base",
+	"breadcrumb_and_first_sort_key",
+	"umbrella",
+	"umbrella_parents",
+}
+
+--[==[
+Add category labels to `labels` from the specs in `specs`. The intent is to allow easy specification of iteration over
+part-of-speech and similar variables to construct multiple similar labels. `specs` is a list of labels specs, each of
+which is a table with three positional fields and additional named fields. The positional fields are as follows:
+* `[1]` = the label itself;
+* `[2]` = the description, without any preceding `{{{langname}}}` or following period;
+* `[3]` = the value of `parents`.
+If the language name (i.e. `{{{langname}}}`) appears other than at the beginning of the description, include it in the
+description and it will not be prepended. Note that in such a case, `{{{langname}}}` should be in an appositive
+construction, e.g. `{{{langname}}} words`, because when constructing the umbrella description, a non-initial occurrence
+of `{{{langname}}}` will be replaced with `specific-language`.
+
+In addition, the table can contain named fields. There are three types of named fields:
+# Fields referring to other properties of the label. These are such as `additional`, `breadcrumb`, `breadcrumb_base`,
+  `breadcrumb_key`, `umbrella`, etc. These will be stored directly the label, but will be processed for variable
+  references (see below).
+# ''Iteration variables''. Any string anywhere in a positional or named field can contain ''variable references'', e.g.
+  `{pos}`, which refer to variables that will be iterated over. The values to be iterated over are specified by
+  ''variable-list'' fields, e.g. `pos = {"nouns", "verbs", "adjectives"}`. If there are multiple iteration variables,
+  each will be iterated over, meaning that e.g. if there are three variables with respectively K, M and N values, there
+  will be K*M*N labels. Each value of an iteration variable list is either a string (the actual value) or a table where
+  the `[1]` (the first positional field) is the value and named fields specify values of ''ancillary'' variables, which
+  are not iterated over but which are appropriately substituted when the variable being iterated over takes the
+  specified value. For example, the field
+  `sufpos = {{"prefixes", begin_end = "beginnings"}, {"suffixes", begin_end = "endings"}}` specifies that the iteration
+  variable `sufpos` will be iterated over with the values `prefixes` and `suffixes`, and when this happens, the
+  ancillary variable `begin_end` will have the value `beginnings` when `sufpos` has the value `prefixes`, and will have
+  the value `endings` when `sufpos` has the value `suffixes`. Ancillary variables can be referred to in the same fashion
+  as iteration variables, e.g. `{begin_end}` and `{sufpos}`.
+# Ancillary default values. Fields beginning with `default_` supply the default value for ancillary variables whose
+  value is not explicitly given for a specific value of an iteration variable. For example, if the iteration variable
+  `pos` is specified using `pos = {"nouns", "proper nouns", {"suffixes", posdesc = "suffixes that form nouns"}}`, the
+  ancillary variable `posdesc` will have the value `suffixes that form nouns` when `pos` has the value `suffixes`, but
+  is otherwise unspecified. The value for the other iteration values is specified through a default, such as
+  `default_posdesc = "{pos}"`, which says that the value should be `"{pos}"` (i.e. the same as the iteration value) for
+  other iteration values. Defaults can also be specified at top level using the `defaults` field. If an ancillary
+  variable is left unspecified, and there is no default value either in the label spec or at top level, an error will
+  be thrown if/when a reference to the specified ancillary variable occurs.
+]==]
+function export.add_labels_from_specs(labels, specs)
+	for _, spec in ipairs(specs.specs) do
+		mw.log(("Processing spec: %s"):format(dump(spec)))
+		local label_spec = spec[1]
+		local description_spec = spec[2]
+		if not description_spec:find("{{{langname}}}") then
+			description_spec = "{{{langname}}} " .. description_spec
+		end
+		description_spec = description_spec .. "."
+		local parents_spec = spec[3]
+		local additional_label_properties = {}
+		local ancillary_defaults = {}
+		local iteration_vars = {}
+		for k, v in pairs(spec) do
+			if type(k) == "number" then
+				if k >= 1 and k <= 3 then
+					-- OK
+				else
+					error(("Internal error: Unrecognized positional field %s=%s in spec %s"):format(k, dump(v), dump(spec)))
+				end
+			elseif recognized_label_fields[k] then
+				additional_label_properties[k] = v
+			elseif k:find("^default_") then
+				local ancvar = k:gsub("^default_", "")
+				ancillary_defaults[ancvar] = v
+			else
+				if not v[1] then
+					error(("Internal error: Iteration variable %s=%s is not in list form in spec %s"):format(k, dump(v), dump(spec)))
+				end
+				insert(iteration_vars, {k, v})
+			end
+		end
+		local function expand_variables_in_string(str, iteration_values)
+			if not str:find("{") then
+				return str
+			end
+			str = str:gsub("{{{", "\1"):gsub("}}}", "\2"):gsub("{{", "\3"):gsub("}}", "\4")
+			if str:find("{") then
+				str = str:gsub("{([^{}]*)}", function(var)
+					if iteration_values[var] then
+						return expand_variables_in_string(iteration_values[var], iteration_values)
+					else
+						error(("Internal error: Unable to expand variable {%s} in %s in spec %s"
+						):format(var, dump(str), dump(spec)))
+					end
+				end)
+			end
+			str = str:gsub("\1", "{{{"):gsub("\2", "}}}"):gsub("\3", "{{"):gsub("\4", "}}")
+			return str
+		end
+
+		local function expand_variables(val, iteration_values)
+			if type(val) == "string" then
+				return expand_variables_in_string(val, iteration_values)
+			elseif type(val) ~= "table" then
+				return val
+			else
+				for k, v in pairs(val) do
+					local newval = {}
+					newval[k] = expand_variables(v, iteration_values)
+					return newval
+				end
+			end
+		end
+
+		local function construct_iteration_values(explicit_values)
+			local iteration_values = {}
+			local ancillary_values = {}
+			for k, v in pairs(explicit_values) do
+				if type(v) == "string" then
+					iteration_values[k] = v
+				else
+					iteration_values[k] = v[1]
+					for kk, vv in pairs(v) do
+						if type(kk) == "number" then
+							if kk == 1 then
+								-- OK
+							else
+								error(("Internal error: Unrecognized positional field %s=%s in iteration value %s=%s in spec %s"
+								):format(kk, dump(vv), k, dump(v), dump(spec)))
+							end
+						elseif ancillary_values[kk] then
+							error(("Trying to set ancillary variable %s=%s in iteration value %s=%s and encountered already-set variable; presumably set in different iteration variables; spec %s"
+							):format(kk, dump(vv), k, dump(v), dump(spec)))
+						elseif type(vv) ~= "string" then
+							error(("Internal error: Ancillary value %s=%s not a string in iteration value %s=%s; spec %s"
+							):format(kk, dump(vv), k, dump(v), dump(spec)))
+						else
+							ancillary_values[kk] = vv
+						end
+					end
+				end
+			end
+			local merged_ancillary_values = {}
+			-- First merge the overall defaults.
+			if specs.defaults then
+				for k, v in pairs(specs.defaults) do
+					if type(v) ~= "string" then
+						error(("Internal error: Top-level ancillary default %s=%s not a string"):format(k, dump(v)))
+					end
+					merged_ancillary_values[k] = v
+				end
+			end
+			-- Now merge the per-spec defaults.
+			for k, v in pairs(ancillary_defaults) do
+				if type(v) ~= "string" then
+					error(("Internal error: Ancillary default %s=%s not a string; spec %s"):format(k, dump(v), dump(spec)))
+				end
+				merged_ancillary_values[k] = v
+			end
+			-- Now merge the per-iteration-value values; we already checked above that they are strings.
+			for k, v in pairs(ancillary_values) do
+				merged_ancillary_values[k] = v
+			end
+			-- Now merge the ancillary values into the iteration values.
+			for k, v in pairs(merged_ancillary_values) do
+				if iteration_values[k] then
+					error(("Trying to set ancillary variable %s=%s in iteration values structure and encountered already-set variable with value %s; naming clash between iteration and ancillary variablesu; spec %s"
+					):format(k, dump(v), dump(iteration_values[k]), dump(spec)))
+				end
+				iteration_values[k] = v
+			end
+			return iteration_values
+		end
+
+		local function add_label(explicit_values)
+			local iteration_values = construct_iteration_values(explicit_values)
+			local label_obj = {
+				description = expand_variables(description_spec, iteration_values),
+				parents = expand_variables(parents_spec, iteration_values),
+			}
+			for k, v in pairs(additional_label_properties) do
+				label_obj[k] = expand_variables(v, iteration_values)
+			end
+			local label = expand_variables(label_spec, iteration_values)
+			mw.log(("%s = %s"):format(dump(label), dump(label_obj)))
+			labels[label] = label_obj
+		end
+
+		local iteration_indices = {}
+		local iteration_lengths = {}
+		local num_vars = #iteration_vars
+		if num_vars == 0 then
+			add_label({})
+		else
+			for i = 1, num_vars do
+				insert(iteration_indices, 1)
+				insert(iteration_lengths, #iteration_vars[i])
+			end
+			-- Loop over the Cartesian product of all iteration variables. In each iteration through the loop, we
+			-- process one set of indices.
+			while true do
+				local explicit_values = {}
+				for i, iteration_var in ipairs(iteration_vars) do
+					local var, values = unpack(iteration_var)
+					explicit_values[var] = values[iteration_indices[i]]
+				end
+				add_label(explicit_values)
+				-- Now increment the iteration indices using the odometer algorithm.
+				local next_var_index = 1
+				while true do
+					iteration_indices[next_var_index] = iteration_indices[next_var_index] + 1
+					if iteration_indices[next_var_index] > iteration_lengths[next_var_index] then
+						iteration_indices[next_var_index] = 1
+						next_var_index = next_var_index + 1
+						if next_var_index > num_vars then
+							break
+						end
+					else
+						break
+					end
+				end
+				if next_var_index > num_vars then
+					break
+				end
+			end
+		end
+	end
+end
+
 
 --[==[
 Set `breadcrumb_base` on the labels in `label` by chopping off the parent (or the parent's parent, etc.) from the
