@@ -5,14 +5,20 @@ local raw_handlers = {}
 -- and displayed in script category pages.
 local blocks_submodule = "Module:category tree/scripts/blocks"
 local en_utilities_module = "Module:en-utilities"
+local languages_module = "Module:languages"
 local scripts_module = "Module:scripts"
+local scripts_data_module = "Module:scripts/data"
 local string_utilities_module = "Module:string utilities"
+local table_module = "Module:table"
 
 local m_str_utils = require(string_utilities_module)
+local m_table = require(table_module)
 
 local add_indefinite_article = require(en_utilities_module).add_indefinite_article
 local get_script_by_category_name = require(scripts_module).getByCategoryName
 local pattern_escape = m_str_utils.pattern_escape
+local concat = table.concat
+local insert = table.insert
 
 -----------------------------------------------------------------------------
 --                                                                         --
@@ -40,7 +46,7 @@ Special template-like parameters can be used inside the 'description' field (as 
 'root_additional' variable values initialized below). These are replaced by the equivalent text.
 
 {{{code}}}: Script code.
-{{{codes}}}: A comma-separated list of all the alias codes for this script (e.g. mnc-Mong, sjo-Mong, xwo-Mong for Mongolian).
+{{{codes}}}: A comma-separated list of all the alias codes for this script (e.g. Latn and pjt-Latn for Latin).
 {{{codesplural}}}: The value "s" if {{{codes}}} lists more than one code, otherwise an empty string.
 {{{scname}}}: The name of the script that the category belongs to.
 {{{sccat}}}: The name of the script's main category, which adds "script" to the capitalized regular name.
@@ -52,15 +58,15 @@ Special template-like parameters can be used inside the 'description' field (as 
 local script_labels = {}
 
 script_labels["characters"] = {
-	description = function(sc)
-		if sc:getCode() == "None" then
+	description = function(scdata)
+		if scdata.sc:getCode() == "None" then
 			return "All characters whose script cannot be determined."
 		else
 			return "All characters from {{{scprosename}}}, and their possible variations, such as versions with diacritics and combinations recognized as single characters in any language."
 		end
 	end,
-	additional = function(sc)
-		if sc:getCode() == "None" then
+	additional = function(scdata)
+		if scdata.sc:getCode() == "None" then
 			return "This also includes terms where such characters are listed. For example, {{m|mul|㋍}} (a CJK character called ''SQUARE ERG'' and consisting of the word [[erg]] inside of a square) is listed on the [[erg]] page, leading to this page getting categorized into this category."
 		else
 			return nil
@@ -77,14 +83,14 @@ script_labels["appendices"] = {
 }
 
 script_labels["languages"] = {
-	description = function(sc)
-		if sc:getCode() == "None" then
+	description = function(scdata)
+		if scdata.sc:getCode() == "None" then
 			return "Languages whose script or scripts have not yet been specified in Wiktionary (and may not exist)."
 		else
 			return "Languages that use {{{scprosename}}}."
 		end
 	end,
-	umbrella_parents = {"All languages"},
+	umbrella_parents = {{name = "All languages", sort = " "}},
 }
 
 script_labels["templates"] = {
@@ -210,22 +216,39 @@ In various places at Wiktionary, {{{scprosename}}} is represented by the [[Wikti
 
 
 -- Replace template notation {{{}}} with variables.
-local function substitute_template_refs(text, sc)
-	local displayForm = sc:getDisplayForm()
-	local scname = sc:getCanonicalName()
+local function substitute_template_refs(text, scdata)
+	local sc = scdata.sc
+	local scname = scdata.canonical_name
+	local display_form = sc:getDisplayForm()
+	-- FIXME: Here we assume that the few scripts that have lowercase canonical names don't have
+	-- language-specific variants. If such scripts are created, we have to do this a different way.
+	if mw.getContentLanguage():ucfirst(display_form) == display_form then
+		display_form = scdata.category_name
+	end
 	local codes = {}
 
 	if type(text) == "function" then
-		text = text(sc)
+		text = text(scdata)
 	end
 
 	if not text then
 		return nil
 	end
 
-	for code, data in pairs(mw.loadData("Module:scripts/data")) do
-		if data[1] == scname then
-			table.insert(codes, "'''" .. code .. "'''")
+	local function insert_code(name, code)
+		if name == scname then
+			m_table.insertIfNot(codes, "'''" .. code .. "'''")
+		end
+	end
+
+	for code, data in pairs(mw.loadData(scripts_data_module)) do
+		local rawname = data[1]
+		if type(rawname) == "table" then -- e.g. script code `Aran`
+			for lang, name in pairs(rawname) do
+				insert_code(name, code)
+			end
+		else
+			insert_code(rawname, code)
 		end
 	end
 
@@ -249,79 +272,155 @@ local function substitute_template_refs(text, sc)
 				end
 			end)
 	end
-	
+
 	local content = {
 		code = sc:getCode(),
 		codesplural = codes[2] and "s" or "",
-		codes = table.concat(codes, ", "),
+		codes = concat(codes, ", "),
 		scname = scname,
-		sccat = sc:getCategoryName(),
-		scdisp = displayForm,
-		scprosename = (displayForm:find("code") or displayForm:find("semaphore")) and displayForm or "the " .. displayForm,
+		sccat = scdata.category_name,
+		scdisp = display_form,
+		scprosename = (display_form:find("code") or display_form:find("semaphore")) and display_form or "the " .. display_form,
 		Wikipedia = sc:getWikipediaArticle(),
 	}
-	
+
 	text = string.gsub(
 		text,
 		"{{{([^}]+)}}}",
 		function (parameter)
 			return content[parameter] or error("No value for script category parameter '" .. parameter .. "'.")
 		end)
-	
+
 	return text
 end
 
 
-local function get_root_additional(additional, sc)
-	local ret = { additional }
-	
-	local systems = sc:getSystems()
-	for _, system in ipairs(systems) do
-		table.insert(ret, "\n\nThe {{{scname}}} script is ")
-		table.insert(ret, add_indefinite_article(system:getDisplayForm("singular")))
-		table.insert(ret, ".")
-	end
-	
-	local blocks = require(blocks_submodule).print_blocks_by_canonical_name(sc:getCanonicalName())
-	
-	if blocks then
-		table.insert(ret, "\n")
-		table.insert(ret, blocks)
+local function get_root_additional(additional, scdata)
+	local ret = {}
+
+	local function ins(text)
+		insert(ret, text)
 	end
 
-	return substitute_template_refs(table.concat(ret), sc)
+	local sc = scdata.sc
+	local canonicalNameTable = sc:getCanonicalNameTable()
+	if type(canonicalNameTable) == "table" then
+		local default_name = sc:getCanonicalName()
+		local default_catname = sc:getCategoryName()
+		local matching_langs = {}
+		local names_to_langs = {}
+		for lang, name in pairs(canonicalNameTable) do
+			local this_catname = require(scripts_module).canonicalNameToCategoryName(name)
+			if this_catname ~= default_catname then
+				-- Any "lang-specific" names that are the same as the default should be skipped.
+				if this_catname == scdata.category_name then
+					insert(matching_langs, lang)
+				elseif names_to_langs[name] then
+					insert(names_to_langs[name], lang)
+				else
+					names_to_langs[name] = {lang}
+				end
+			end
+		end
+
+		local function format_languages(langs)
+			local langcats = {}
+			for _, langcode in ipairs(langs) do
+				local lang = require(languages_module).getByCode(langcode)
+				if not lang then
+					insert(langcats, ("<span class=\"error\">unknown language code '''%s'''</span>"):format(langcode))
+				else
+					insert(langcats, lang:makeCategoryLink())
+				end
+			end
+			table.sort(langcats)
+			return ("language%s %s"):format(langcats[2] and "s" or "", m_table.serialCommaJoin(langcats))
+		end
+
+		local function insert_other_names()
+			local names_to_langs_lines = {}
+			for name, langs in pairs(names_to_langs) do
+				insert(names_to_langs_lines, ("* [[:Category:%s|%s]] for %s.\n"):format(
+					require(scripts_module).canonicalNameToCategoryName(name), name, format_languages(langs)
+				))
+			end
+			table.sort(names_to_langs_lines)
+			ins(concat(names_to_langs_lines))
+		end
+		if default_catname == scdata.category_name then
+			if next(names_to_langs) then
+				ins(("This category corresponds to the default name for script code '''%s''', which also goes by the following language-specific names:\n"
+					):format(sc:getCode()))
+				insert_other_names()
+				ins("\n")
+			end
+		else
+			ins(("This category bears a language-specific name for script code '''%s''', as used for %s. The script goes by the default name of [[:Category:%s|%s]]."
+				):format(sc:getCode(), format_languages(matching_langs), default_catname, default_name))
+			if next(names_to_langs) then
+				ins(" The script has the following additional language-specific names:\n")
+				insert_other_names()
+				ins("\n")
+			else
+				ins("\n\n")
+			end
+		end
+	end
+
+	ins(additional)
+
+	local systems = sc:getSystems()
+	for _, system in ipairs(systems) do
+		ins("\n\nThe {{{scname}}} script is ")
+		ins(add_indefinite_article(system:getDisplayForm("singular")))
+		ins(".")
+	end
+
+	local blocks = require(blocks_submodule).print_blocks_by_canonical_name(scdata.canonical_name)
+
+	if blocks then
+		ins("\n")
+		ins(blocks)
+	end
+
+	return substitute_template_refs(concat(ret), scdata)
 end
 
 
 -- Handler for 'SCRIPT script' e.g. [[Category:Arabic script]] as well as [[Category:Morse code]] and
 -- [[Category:Flag semaphore]].
-table.insert(raw_handlers, function(data)
-	local sc = get_script_by_category_name(data.category)
+insert(raw_handlers, function(data)
+	local sc, canonical_name = get_script_by_category_name(data.category)
 	if not sc then
 		return nil
 	end
-	
+
+	local scdata = {
+		sc = sc,
+		canonical_name = canonical_name,
+		category_name = data.category,
+	}
 	-- Compute parents.
 	local parents = {}
 	local systems = sc:getSystems()
 	for _, system in ipairs(systems) do
-		table.insert(parents, system:getCategoryName())
+		insert(parents, system:getCategoryName())
 	end
-	table.insert(parents, "All scripts")
+	insert(parents, "All scripts")
 
 	-- Compute (extra) children.
 	local children = {}
 	for script_label in pairs(script_labels) do
-		table.insert(children, data.category .. " " .. script_label)
+		insert(children, data.category .. " " .. script_label)
 	end
 
 	return {
-		canonical_name = sc:getCategoryName(),
-		topright = substitute_template_refs(root_topright, sc),
-		description = substitute_template_refs(root_description, sc),
-		additional = get_root_additional(root_additional, sc),
+		canonical_name = data.category,
+		topright = substitute_template_refs(root_topright, scdata),
+		description = substitute_template_refs(root_description, scdata),
+		additional = get_root_additional(root_additional, scdata),
 		parents = parents,
-		breadcrumb = sc:getCanonicalName(),
+		breadcrumb = canonical_name,
 		extra_children = children,
 		can_be_empty = true,
 	}
@@ -330,11 +429,11 @@ end)
 
 -- Handler for 'SCRIPT script LABELS' e.g. [[Category:Arabic script templates]] as well as [[Category:Morse code LABELS]] and
 -- [[Category:Flag semaphore LABELS]].
-table.insert(raw_handlers, function(data)
-	local sc, scname, label
+insert(raw_handlers, function(data)
+	local sc, category_name, canonical_name, label
 	for lab in pairs(script_labels) do
-		scname, label = data.category:match("^(.+) (" .. pattern_escape(lab) .. ")$")
-		sc = get_script_by_category_name(scname)
+		category_name, label = data.category:match("^(.+) (" .. pattern_escape(lab) .. ")$")
+		sc, canonical_name = get_script_by_category_name(category_name)
 		if sc then
 			break
 		end
@@ -342,20 +441,25 @@ table.insert(raw_handlers, function(data)
 	if not sc then
 		return nil
 	end
-	
+
 	local label_obj = script_labels[label]
 
 	-- Compute parents.
 	local parents = {
-		{name = scname, sort = label},
+		{name = category_name, sort = label},
 		-- umbrella category
 		mw.getContentLanguage():ucfirst(label) .. " by script",
 	}
 
+	local scdata = {
+		sc = sc,
+		canonical_name = canonical_name,
+		category_name = category_name,
+	}
 	return {
-		canonical_name = sc:getCategoryName() .. " " .. label,
-		description = substitute_template_refs(label_obj.description, sc),
-		additional = substitute_template_refs(label_obj.additional, sc),
+		canonical_name = category_name .. " " .. label,
+		description = substitute_template_refs(label_obj.description, scdata),
+		additional = substitute_template_refs(label_obj.additional, scdata),
 		parents = parents,
 		breadcrumb = label,
 		catfix = label_obj.catfix,
