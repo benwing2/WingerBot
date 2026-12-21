@@ -240,6 +240,12 @@ def process_text_on_page(p):
                     if new_param.startswith("!"):
                         can_overwrite = True
                         new_param = new_param[1:]
+                    before = None
+                    after = None
+                    if "<<" in new_param:
+                        new_param, before = new_param.split("<<", 1)
+                    elif ">>" in new_param:
+                        new_param, after = new_param.split(">>", 1)
                     if t.has(old_param):
                         will_store = True
                         is_overwriting = False
@@ -257,10 +263,18 @@ def process_text_on_page(p):
                                 )
                                 will_store = False
                         if will_store:
-                            t.add(new_param, getparam(t, old_param), before=old_param, preserve_spacing=False)
+                            if before and t.has(before):
+                                t.add(new_param, getparam(t, old_param), before=before, preserve_spacing=False)
+                                move_msg = ", moving before %s=" % before
+                            elif after and t.has(after):
+                                t.add(new_param, getparam(t, old_param), after=after, preserve_spacing=False)
+                                move_msg = ", moving after %s=" % after
+                            else:
+                                t.add(new_param, getparam(t, old_param), before=old_param, preserve_spacing=False)
+                                move_msg = ""
                             rmparam(t, old_param)
-                            append_note("rename %s= to %s= in {{%s}}%s" % (
-                                old_param, new_param, tn, " (overwriting existing)" if is_overwriting else ""
+                            append_note("rename %s= to %s= in {{%s}}%s%s" % (
+                                old_param, new_param, tn, move_msg, " (overwriting existing)" if is_overwriting else ""
                             ))
             for param in params_to_remove:
                 if t.has(param):
@@ -411,7 +425,7 @@ parser.add_argument(
 )
 parser.add_argument(
     "--to",
-    help="New name of param, can be specified multiple times, or multiple comma-separated params can be given; if param preceded by an !, can overwrite existing param",
+    help="New name of param, can be specified multiple times, or multiple comma-separated params can be given; if param preceded by an !, can overwrite existing param; a param of the form PARAM<<BEFORE inserts PARAM before param BEFORE, and a param of the form PARAM>>AFTER inserts after param AFTER",
     action="append",
 )
 parser.add_argument("--from-to-regex", help="Interpret values in --from and --to as regexes.", action="store_true")
