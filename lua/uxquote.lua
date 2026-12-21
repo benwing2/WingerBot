@@ -701,7 +701,7 @@ function export.format_uxquote(data)
 	local function render(measuring)
 		local collapsing = false
 		local layout_annotations = false
-		local function annotated_text(item, hide_annotation)
+		local function annotated_text(item, hide_annotation, reserve_space)
 			local inline_annotation = item.inline_annotation
 			if inline_annotation == nil then
 				inline_annotation = item.annotation
@@ -744,7 +744,8 @@ function export.format_uxquote(data)
 			end
 			if annotation ~= "" and hide_annotation and data.collapsed then
 				collapsing = true
-				annotation = span("vsHide", annotation)
+				-- Reserve the primary annotation width so the details toggle does not move.
+				annotation = span(reserve_space and "vsHide vsReserveSpace" or "vsHide", annotation)
 			end
 			return item.text .. annotation
 		end
@@ -874,7 +875,7 @@ function export.format_uxquote(data)
 			return wrap(block and "dl" or "span", layout_classes.lines, concat(result))
 		end
 
-		local text = annotated_text(uxquote_obj.formatted[1], true) .. format_audio(audio)
+		local text = annotated_text(uxquote_obj.formatted[1], true, true) .. format_audio(audio)
 		local bracket_class = (quote and "quote" or "cite") .. "-mention-brac"
 		local bracket = data.brackets and span(bracket_class, "]") or ""
 		if data.brackets and quote ~= "quote-meta" then

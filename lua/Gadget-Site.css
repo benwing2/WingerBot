@@ -219,6 +219,17 @@ table.prettytable caption {
 	float: none;
 	margin-inline-start: 0.5em;
 	margin-top: 0;
+	white-space: nowrap;
+}
+
+/* Both labels occupy the same grid cell; the wider one sets the width. */
+.usex-details-toggle .vsStableLabel {
+	display: inline-grid;
+	text-align: center;
+}
+
+.usex-details-toggle .vsStableLabel > span {
+	grid-area: 1 / 1;
 }
 
 @supports selector(:has(> *)) and (width: 1cqi) {
