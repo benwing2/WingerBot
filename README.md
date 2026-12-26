@@ -230,18 +230,23 @@ Omit `--preload` to use ordinary individual reads.
 
 ## Experimental concurrent editing
 
-Both push scripts support `--jobs N` (1–3). Omitting it retains the legacy execution path;
+Both push scripts and `remove_ux_inline.py` support `--jobs N` (1–3). Omitting it retains the legacy execution path;
 `--jobs 1` explicitly selects the new sequential path, while 2 or 3 permits simultaneous
 page processing and saving. Other scripts do not automatically support concurrent editing
 just because they use the common argument parser. Developers can opt in an audited script
 that uses the shared `blib.do_pagefile_cats_refs()` live-edit driver by adding
 `supports_concurrent_edits=True` to its `blib.create_argparser()` call (do not also call
 `concurrent_edit.add_arguments()`). Review its callback and state first: callbacks can run
-out of order and simultaneously, must be safe on independent pages, and must return
-replacement text/summary rather than directly saving pages. Scripts that call
-`blib.do_edit()` directly or depend on save order need a separate integration.
-Concurrent mode cannot be used for offline input, `--find-regex-output`, or
-`no_fetch_text=True`.
+out of order and simultaneously by default, must be safe on independent pages, and must
+return replacement text/summary rather than directly saving pages. A serial transformation
+mode is described below. Scripts that call `blib.do_edit()` directly or depend on save
+order need a separate integration. Concurrent mode cannot be used for offline input,
+`--find-regex-output`, `--no-track-seen`, or `no_fetch_text=True`.
+Do not retain or mutate Page objects after a callback returns. In callback code, the
+concurrent Pywikibot HTTP wrapper rejects API operations other than query, paraminfo,
+parse and expandtemplates. This is a safeguard, not a sandbox: it cannot prevent writes
+through another HTTP client or a separately spawned thread. Scripts with direct or
+nested saves, moves, deletes, or other mutations must not opt in.
 
 The new path is currently restricted to Pywikibot 11.10.0 and an existing cookie-based
 login (not OAuth). Log in normally before using it. It uses separate HTTP sessions for
@@ -278,10 +283,19 @@ worker queue. The revision used for conflict protection is still the revision
 associated with the preloaded text; preloading earlier can increase the time between
 read and save, so conflicts remain possible and are not automatically overwritten.
 
-Supported sources are explicit live `--pages` or `--pagefile` lists, default page lists
-passed to the common driver, and both push scripts' normal candidate sources (including
-replacement-file blocks for `push_find_regex_changes.py`). Do not combine
-`--edit-preload` with `--preload` or dump/category/reference input.
+Supported sources now include all live page sources in the shared driver:
+`--pages`, `--pagefile`, `--pages-from-find-regex`, `--pages-from-previous-output`,
+`--cats`, `--category-file`, `--refs`, `--pages-and-refs`, `--specials`,
+`--contribs`, namespace/prefix selection, and default page/category/reference lists.
+Both push scripts' normal candidate sources also work (including replacement-file
+blocks for `push_find_regex_changes.py`). Filtering, deduplication and source indices
+are handled on the producer before assembling batches. Do not combine
+`--edit-preload` with `--preload` or offline input.
+
+When editing a live category or backlink list, the saves may change the membership
+of the list while it is being enumerated. Neither sequential nor concurrent iteration
+is a fixed snapshot. Use a previously collected `--pagefile` if stable membership,
+exact ranges or reliable replay matter.
 
 ```sh
 uv run src/wingerbot/push_manual_changes.py --origfile original.txt \
@@ -304,6 +318,39 @@ batches, a small batch can still keep workers busy even when a particular page i
 slow, though larger batches may reduce the number of query requests. Network failures
 have occurred during testing; do not treat the feature as fully reliable for unattended
 editing yet.
+
+## Serial transformations with concurrent saves
+
+Use `--serial-process` with `--jobs` if the page callback updates shared counters,
+accumulates results in dictionaries/lists or otherwise needs input-order execution.
+The producer reads and transforms pages one at a time, including the bot-exclusion
+check, then hands each changed page to a worker for a protected synchronous save.
+The bounded queue and shared HTTP limit still apply. Unchanged pages and dry runs
+are completed on the producer without submitting saves. A developer can enforce
+this mode for an audited stateful script with
+`blib.create_argparser(..., supports_concurrent_edits="serial")`; omitting
+`--jobs` still selects the legacy path.
+
+For example, the ordinary template-conversion script can now be run directly:
+
+```sh
+uv run src/wingerbot/remove_ux_inline.py --pagefile candidates.txt \
+    --jobs 3 --edit-preload 10 --diff 1 100
+uv run src/wingerbot/remove_ux_inline.py --refs Template:ux,Template:uxi \
+    --jobs 3 --edit-preload 10 --diff 1 100
+```
+
+Add `--save` after examining the dry-run changes. `remove_ux_inline.py` has
+independent transformations, so it does not require `--serial-process`.
+
+Serial processing does not guarantee serial saves or that previous edits have
+become visible to subsequent callbacks; it is not suitable for scripts with those
+dependencies. Selection, filtering and revision preloads can also run ahead of the
+callback when batching is enabled, so they must not depend on callback side effects.
+Direct page mutations remain unsupported. A deferred preparation stops the serial
+run because a partially executed callback may have changed accumulated state.
+`--edit-journal` is supported, but `--resume-edits` is not allowed in serial mode:
+skipping confirmed saves would skip callbacks and potentially invalidate state.
 
 ## Edit journals and resuming interrupted runs
 
@@ -329,7 +376,7 @@ Other possible statuses include `unchanged-or-skipped`, `skipped`, `bot-excluded
 `failed-or-uncertain`. Cancelled or unsubmitted pages may have no record.
 The final summary also counts failures, cancellations and previously saved pages.
 
-Resume by repeating the same command with `--resume-edits`. Confirmed saves and recovered matching text in the ledger
+For non-serial independent transformations, resume by repeating the same command with `--resume-edits`. Confirmed saves and recovered matching text in the ledger
 are skipped; other selected pages are revalidated against live text. Keep the same wiki,
 account, original/replacement files, transformation and selection arguments: the ledger
 stores titles and statuses, not fingerprints of inputs or the target wiki.
@@ -395,8 +442,9 @@ median, 95th percentile (`p95`, nearest rank), and maximum (`max`).
 | `paraminfo warmup` | Time to warm the common Pywikibot API parameter metadata |
 | `preload batch` | Time to retrieve and validate each editing batch, including HTTP slot waits and continuation |
 | `page queue` | Time from submission until a worker starts the task (started tasks only) |
-| `page worker` | Time a worker spends in the task, including journal, read, process, save and any reconciliation |
-| `read` | Retrieval of page text by the worker (usually cached when preloading) |
+| `page worker` | Time a worker spends in the task, including journal, read, process, save and any reconciliation (only save-stage work in serial mode) |
+| `producer prepare` | Serial-mode time to read, transform and prepare each page, including completed no-ops |
+| `read` | Retrieval of page text (usually cached when preloading) |
 | `process` | Local callback and processing of its result |
 | `prepare-save` | Bot-exclusion check and assignment of replacement text |
 | `save` | Synchronous save call, including its overhead |
@@ -434,6 +482,9 @@ uv run python -m unittest discover -s src/wingerbot -p test_push_find_regex_chan
 The latter exercises the actual shared-driver and find-regex callbacks with in-memory wiki
 pages, including unchanged blocks, range selection, single/multiple language sections,
 explicit page lists, new-page protection and an edit conflict after preloading.
+The tests also check mixed explicit/default category and reference sources, filtering
+before preloading, ordered serial callbacks with overlapping saves, and the callback
+API safeguard.
 
 # Setting up Pywikibot
 

@@ -80,6 +80,17 @@ def timed(name):
 
 
 
+@contextmanager
+def processing_callback():
+    """Disallow known/unknown write API actions from transformation callbacks."""
+    previous = getattr(local, 'processing_callback', False)
+    local.processing_callback = True
+    try:
+        yield
+    finally:
+        local.processing_callback = previous
+
+
 def output(default, error=False):
     return getattr(local, 'err' if error else 'out', default)
 
@@ -257,6 +268,11 @@ class Sessions:
         try:
             operation = api_operation(args, kwargs)
             action = operation.split(",", 1)[0]
+            if getattr(local, 'processing_callback', False) and action not in {
+                'action=query', 'action=paraminfo', 'action=parse', 'action=expandtemplates',
+            }:
+                raise StopRun(f'Unsupported API operation inside page callback: {action}; '
+                              'return a text change instead of writing directly')
             for attempt in range(5):
                 with self.request_slot():
                     started = time.monotonic()
@@ -375,7 +391,7 @@ class Pool:
                 self.metrics.add('preload batch', time.monotonic() - started)
         self.trace(f'Preload end: {count} pages')
 
-    def submit(self, title, fn):
+    def reserve(self, title):
         self.collect(block=False)
         self.check_running()
         if title in self.seen:
@@ -383,32 +399,58 @@ class Pool:
         self.seen.add(title)
         if self.journal and title in self.journal.saved:
             self.counts["resumed-saved"] += 1
-            return
+            return False
         while len(self.pending) >= self.limit:
             self.collect()
             self.check_running()
-        self.pending[self.executor.submit(self.run, fn, title, time.monotonic())] = title
+        return True
 
-    def run(self, fn, title, queued):
+    def submit(self, title, fn):
+        if self.reserve(title):
+            self.pending[self.executor.submit(self.run, fn, title, time.monotonic())] = title
+
+    def submit_serial(self, title, prepare):
+        """Prepare in source order on the producer, then transfer ownership to a saver."""
+        if not self.reserve(title):
+            return
+        result = self.run(prepare, title, time.monotonic(), preparing=True)
+        status, out, err, error = result
+        if callable(status) and error is None:
+            self.pending[self.executor.submit(self.run, status, title, time.monotonic(),
+                                             initial_output=(out, err))] = title
+        else:
+            self.emit_result(title, result)
+            if error:
+                raise error
+
+    def run(self, fn, title, queued, *, preparing=False, initial_output=('', '')):
         started = time.monotonic()
-        if self.metrics is not None:
+        if self.metrics is not None and not preparing:
             self.metrics.add('page queue', started - queued)
         local.out, local.err = StringIO(), StringIO()
+        local.out.write(initial_output[0])
+        local.err.write(initial_output[1])
         local.metrics = self.metrics
         local.trace = self.trace
         try:
             if self.stopped.is_set():
-                return 'cancelled', '', '', None
-            if self.journal:
+                return 'cancelled', *initial_output, None
+            if self.journal and not preparing:
                 self.journal.record(title, "started")
-            self.trace(f"Page start {title}")
+            self.trace(f"{'Prepare' if preparing else 'Page'} start {title}")
             return_value = fn()
-            self.trace(f"Page end {title}: {return_value}")
-            if self.journal:
+            handed_off = preparing and callable(return_value)
+            self.trace(f"{'Prepare' if preparing else 'Page'} end {title}: "
+                       f"{'ready-to-save' if handed_off else return_value}")
+            if self.journal and not handed_off:
                 self.journal.record(title, return_value)
             error = None
         except DeferredRequest as exc:
-            return_value, error = 'deferred', None
+            # A serial callback may have partly updated accumulated state.
+            # Do not continue with subsequent transformations in that case.
+            return_value, error = 'deferred', exc if preparing else None
+            if preparing:
+                self.stopped.set()
             local.err.write(f'DEFERRED {title}: {exc}\n')
             if self.journal:
                 try:
@@ -437,8 +479,19 @@ class Pool:
             out, err = local.out.getvalue(), local.err.getvalue()
             del local.out, local.err, local.metrics, local.trace
             if self.metrics is not None:
-                self.metrics.add('page worker', time.monotonic() - started)
+                self.metrics.add('producer prepare' if preparing else 'page worker', time.monotonic() - started)
         return return_value, out, err, error
+
+    def emit_result(self, title, result):
+        status, out, err, error = result
+        sys.stdout.write(out)
+        sys.stderr.write(err)
+        self.counts[status] += 1
+        if error:
+            self.stopped.set()
+            self.report(f'FAILED {title}: {error}; verify live state before retrying')
+        sys.stdout.flush()
+        sys.stderr.flush()
 
     def collect(self, block=True):
         """Emit finished page blocks, without waiting for the oldest page."""
@@ -459,12 +512,8 @@ class Pool:
             except BaseException as exc:
                 # For example, a journal write itself failed in Pool.run.
                 status, out, err, error = 'failed', '', '', exc
-            sys.stdout.write(out)
-            sys.stderr.write(err)
-            self.counts[status] += 1
+            self.emit_result(title, (status, out, err, error))
             if error:
-                self.stopped.set()
-                self.report(f'FAILED {title}: {error}; verify live state before retrying')
                 first_error = first_error or error
         if done:
             sys.stdout.flush()
@@ -518,6 +567,13 @@ def validate_arguments(args):
         raise ValueError("--edit-journal requires --jobs and --save")
     if getattr(args, "edit_preload", None) and (jobs is None or getattr(args, "preload", None)):
         raise ValueError("--edit-preload requires --jobs and cannot be combined with --preload")
+    if jobs is not None and getattr(args, "concurrent_serial_only", False):
+        args.serial_process = True
+    if getattr(args, "serial_process", False):
+        if jobs is None:
+            raise ValueError("--serial-process requires --jobs")
+        if getattr(args, "resume_edits", False):
+            raise ValueError("--serial-process cannot resume a journal: skipped callbacks may change accumulated state")
     if getattr(args, "trace_concurrent", False) and jobs is None:
         raise ValueError("--trace-concurrent requires --jobs")
 
@@ -571,6 +627,8 @@ def add_arguments(parser):
     parser.add_argument('--trace-concurrent', action='store_true', help='Immediate timestamped worker and HTTP diagnostics')
     parser.add_argument('--jobs', type=int, choices=range(1, 4), default=None,
                         help='Concurrent page workers (experimental; omit for legacy path)')
+    parser.add_argument('--serial-process', action='store_true',
+                        help='Run page transformations in input order on the main thread; overlap saves only')
     parser.add_argument('--edit-journal', help='New JSONL edit ledger (must not exist unless resuming)')
     parser.add_argument('--resume-edits', action='store_true', help='Skip confirmed saves in ledger; same inputs only')
     parser.add_argument('--reviewed-uncertain', action='store_true', help='Allow revalidation of uncertain pages after manual review')

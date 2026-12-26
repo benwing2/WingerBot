@@ -104,7 +104,8 @@ def process_text_on_page(p):
     return str(parsed), notes
 
 if __name__ == "__main__":
-    parser = blib.create_argparser("Convert ux/co/quote templates with |inline= to inline/auto equivalent")
+    parser = blib.create_argparser("Convert ux/co/quote templates with |inline= to inline/auto equivalent",
+                                   supports_concurrent_edits=True)
     args = parser.parse_args()
     start, end = blib.parse_start_end(args.start, args.end)
 

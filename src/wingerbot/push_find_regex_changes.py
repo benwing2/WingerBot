@@ -250,8 +250,7 @@ def main(argv=None):
                         blib.do_edit(args, index, pagetitle, do_process_page)
                     else:
                         title = page.title() if page is not None else blib.Page(blib.site, pagetitle).title()
-                        pool.submit(title, lambda index=index, title=title, callback=do_process_page, page=page:
-                            blib.concurrent_do_edit(args, index, title, callback, preloaded=page))
+                        blib.submit_concurrent_edit(pool, args, index, title, do_process_page, preloaded=page)
 
             blib.elapsed_time()
 

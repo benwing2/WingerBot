@@ -368,5 +368,75 @@ class Tests(unittest.TestCase):
             Sessions(None, stopped).request('GET', 'unused')
 
 
+    def test_callback_guard(self):
+        from unittest.mock import Mock
+        from concurrent_edit import processing_callback
+        for action in ('edit', 'delete', 'move', 'protect', 'login', 'unclassified'):
+            sessions = Sessions(None, threading.Event())
+            session = Mock()
+            sessions.local.session = session
+            with processing_callback(), self.assertRaises(StopRun):
+                sessions.request('POST', 'https://example.org/api.php',
+                                 data='' if action == 'unclassified' else 'action=' + action)
+            session.request.assert_not_called()
+            self.assertTrue(sessions.stopped.is_set())
+        sessions = Sessions(None, threading.Event())
+        session = Mock()
+        sessions.local.session = session
+        session.request.return_value.status_code = 200
+        session.request.return_value.headers = {}
+        session.request.return_value.json.return_value = {}
+        with processing_callback():
+            sessions.request('GET', 'https://example.org/api.php?action=query')
+        sessions.request('POST', 'https://example.org/api.php', data='action=edit')
+        self.assertEqual(session.request.call_count, 2)
+
+    def test_serial_journal_and_output(self):
+        import json
+        from contextlib import redirect_stdout
+        from io import StringIO
+        from pathlib import Path
+        from tempfile import TemporaryDirectory
+        from concurrent_edit import local
+        with TemporaryDirectory() as directory, redirect_stdout(StringIO()) as out:
+            path = Path(directory) / 'journal.jsonl'
+            journal = Journal(path)
+            pool = Pool(2, threading.Event(), lambda _: None, journal=journal)
+            def prepare():
+                self.assertIs(threading.current_thread(), threading.main_thread())
+                local.out.write('preparing\n')
+                self.assertEqual(path.read_text(), '')
+                def save():
+                    self.assertIsNot(threading.current_thread(), threading.main_thread())
+                    self.assertIn('"started"', path.read_text())
+                    local.out.write('saving\n')
+                    return 'saved'
+                return save
+            try:
+                pool.submit_serial('a', prepare)
+                pool.submit_serial('b', lambda: 'unchanged-or-skipped')
+                pool.finish()
+            finally:
+                journal.close()
+            records = [json.loads(line) for line in path.read_text().splitlines()]
+            self.assertEqual([r['status'] for r in records if r['title'] == 'a'], ['started', 'saved'])
+            self.assertEqual([r['status'] for r in records if r['title'] == 'b'], ['unchanged-or-skipped'])
+            self.assertEqual(out.getvalue(), 'preparing\nsaving\n')
+            self.assertEqual(pool.counts, {'saved': 1, 'unchanged-or-skipped': 1})
+
+    def test_serial_deferred_preparation_stops(self):
+        from concurrent_edit import DeferredRequest
+        pool = Pool(2, threading.Event(), lambda _: None)
+        def prepare():
+            raise DeferredRequest('read failed')
+        try:
+            with self.assertRaises(DeferredRequest):
+                pool.submit_serial('a', prepare)
+            self.assertTrue(pool.stopped.is_set())
+            self.assertEqual(pool.counts, {'deferred': 1})
+        finally:
+            pool.finish(abort=True)
+
+
 if __name__ == '__main__':
     unittest.main()

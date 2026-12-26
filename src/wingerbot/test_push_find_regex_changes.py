@@ -8,7 +8,7 @@ from contextlib import contextmanager, redirect_stderr, redirect_stdout
 from io import StringIO
 from pathlib import Path
 from tempfile import TemporaryDirectory
-from threading import Event, Lock
+from threading import Event, Lock, current_thread, main_thread
 from types import ModuleType, SimpleNamespace
 from unittest.mock import patch
 import importlib
@@ -311,6 +311,129 @@ class PushFindRegexTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, 'requires --jobs'):
             self.blib.do_pagefile_cats_refs(
                 Namespace(jobs=None, edit_journal='journal', save=True), None, None, lambda p: None)
+
+
+    def run_driver(self, site, callback, flags, **kwargs):
+        concurrent = self.blib.concurrent_edit
+        parser = self.blib.create_argparser('example', no_beginning_line=True, supports_concurrent_edits=True)
+        args = parser.parse_args(flags)
+        pool = concurrent.Pool(args.jobs, Event(), lambda _: None, concurrent.Metrics())
+
+        @contextmanager
+        def editing(args, site, report):
+            try:
+                yield pool
+            except BaseException:
+                pool.finish(abort=True)
+                raise
+            else:
+                pool.finish()
+
+        with redirect_stdout(StringIO()), redirect_stderr(StringIO()), \
+                patch.object(self.blib, 'site', site), patch.object(concurrent, 'editing', editing):
+            self.blib.do_pagefile_cats_refs(args, None, None, callback, **kwargs)
+        return pool
+
+    def test_preload_mixed_categories_refs_filters_and_indices(self):
+        site = FakeSite({name: 'old' for name in ('a', 'b', 'c', 'd', 'skip')})
+        calls, filtered = [], []
+
+        def categories(cat, start, end, *, seen, **kwargs):
+            # Category traversal has already registered the page in seen.
+            for index, title in ((4, 'a'), (5, 'b'), (6, 'skip')):
+                if title not in seen:
+                    seen.add(title)
+                    yield index, FakePage(site, title)
+
+        def refs(ref, start, end, **kwargs):
+            for index, title in ((7, 'b'), (8, 'c'), (9, 'd')):
+                yield index, FakePage(site, title)
+
+        def callback(p):
+            calls.append((p.index, p.title))
+            return p.text + '!', 'test'
+
+        def filter_pages(title):
+            self.assertIs(current_thread(), main_thread())
+            filtered.append(title)
+            return title != 'skip'
+
+        for flags, defaults in (
+            (['--cats', 'X', '--refs', 'Template:Y'], {}),
+            ([], {'default_cats': ['X'], 'default_refs': ['Template:Y']}),
+        ):
+            with self.subTest(flags=flags):
+                site = FakeSite({name: 'old' for name in ('a', 'b', 'c', 'd', 'skip')})
+                calls.clear()
+                filtered.clear()
+                with patch.object(self.blib, 'cat_articles', categories), patch.object(self.blib, 'references', refs):
+                    pool = self.run_driver(site, callback,
+                        ['--jobs', '2', '--edit-preload', '3', '--save', *flags],
+                        filter_pages=filter_pages, process_index=lambda i: f'[{i}]', **defaults)
+                self.assertEqual(site.preloads, [(('a', 'b', 'c'), 3, True), (('d',), 3, True)])
+                self.assertCountEqual(calls, [('[4]', 'a'), ('[5]', 'b'), ('[8]', 'c'), ('[9]', 'd')])
+                self.assertEqual(filtered, ['a', 'b', 'skip', 'c', 'd'])
+                self.assertEqual(pool.counts, {'saved': 4})
+                self.assertEqual(site.revisions['skip'], (1, 'old'))
+
+    def test_serial_driver_order_and_concurrent_saves(self):
+        from threading import Barrier
+        site = FakeSite({'a': 'old', 'b': 'old', 'c': 'old', 'd': 'old'})
+        original_save = FakePage.save
+        barrier = Barrier(2, timeout=5)
+        order = []
+        def save(page, **kwargs):
+            self.assertIsNot(current_thread(), main_thread())
+            if page.title() in ('a', 'b'):
+                barrier.wait()
+            return original_save(page, **kwargs)
+
+        def callback(p):
+            self.assertIs(current_thread(), main_thread())
+            order.append(p.title)
+            if p.title == 'c':
+                return
+            # The generated text depends on preceding callbacks.
+            return p.text + ':' + ','.join(order), 'test'
+
+        with patch.object(FakePage, 'save', save):
+            pool = self.run_driver(site, callback,
+                ['--pages', 'a,b,c,d', '--jobs', '2', '--serial-process', '--edit-preload', '2', '--save'])
+        self.assertEqual(order, ['a', 'b', 'c', 'd'])
+        self.assertEqual(site.revisions, {'a': (2, 'old:a'), 'b': (2, 'old:a,b'),
+                                         'c': (1, 'old'), 'd': (2, 'old:a,b,c,d')})
+        self.assertEqual(pool.counts, {'saved': 3, 'unchanged-or-skipped': 1})
+        self.assertEqual(len(pool.metrics.samples['producer prepare']), 4)
+        self.assertEqual(len(pool.metrics.samples['page worker']), 3)
+
+    def test_serial_push_directives(self):
+        site, pools, _, _ = self.run_push(
+            [(1, 'a', 'old'), (2, 'b', 'old')],
+            [(1, 'a', 'new'), (2, 'b', 'new')], {'a': 'old', 'b': 'old'},
+            '--jobs', '2', '--serial-process', '--edit-preload', '2', '--save')
+        self.assertCountEqual([x[:2] for x in site.saves], [('a', 'new'), ('b', 'new')])
+        self.assertEqual(pools[0].counts, {'saved': 2})
+
+    def test_serial_conflict_after_preload(self):
+        site, pools, _, _ = self.run_push(
+            [(1, 'a', 'old')], [(1, 'a', 'new')], {'a': 'old'},
+            '--jobs', '2', '--serial-process', '--edit-preload', '10', '--save', conflict='a')
+        self.assertEqual(site.saves, [])
+        self.assertEqual(pools[0].counts, {'conflict': 1})
+
+    def test_serial_only_opt_in(self):
+        parser = self.blib.create_argparser('example', no_beginning_line=True, supports_concurrent_edits="serial")
+        args = parser.parse_args(['--jobs', '2'])
+        self.blib.concurrent_edit.validate_arguments(args)
+        self.assertTrue(args.serial_process)
+        args = parser.parse_args([])
+        self.blib.concurrent_edit.validate_arguments(args)
+        self.assertFalse(args.serial_process)
+        with self.assertRaisesRegex(ValueError, 'requires --jobs'):
+            self.blib.concurrent_edit.validate_arguments(parser.parse_args(['--serial-process']))
+        with self.assertRaisesRegex(ValueError, 'cannot resume'):
+            self.blib.concurrent_edit.validate_arguments(parser.parse_args(
+                ['--jobs', '2', '--save', '--edit-journal', 'j', '--resume-edits']))
 
 
 if __name__ == '__main__':
