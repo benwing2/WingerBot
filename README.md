@@ -165,7 +165,9 @@ uv run src/wingerbot/push_find_regex_changes.py --origfile original-pages.txt \
 
 If the current normalized page text differs from the original, the script skips the page
 rather than overwriting intervening changes. If the intended replacement is already present,
-it also skips the page. Keep `--origfile` for edits to existing pages. Do not use
+it also skips the page. An existing page requires a matching original snapshot, even when
+`--allow-page-creation` is specified. A page that was in the original snapshot but is now
+missing is not recreated. Keep `--origfile` for edits to existing pages. Do not use
 `--allow-page-creation` for ordinary editing; it is intended for deliberate new-page creation.
 
 ### One language section
@@ -183,14 +185,18 @@ uv run src/wingerbot/push_find_regex_changes.py --origfile original-spanish.txt 
 After reviewing, repeat with `--save`. `--lang Spanish` restricts discovery and exported
 text to the Spanish section, including its language heading. `--lang-only Spanish` tells
 the push script to replace just that section, leaving other languages alone. Do not omit
-this option when pushing a single-language export. Use `--origfile-no-lang-header` only
-for a specially prepared headerless section workflow, not for normal `find_regex.py` output.
+this option when pushing a single-language export. Both original and replacement must
+contain only the requested language heading (unless using headerless text).
+Use `--origfile-no-lang-header` only for a specially prepared workflow in which neither
+block contains a language heading, not for normal `find_regex.py` output.
 
 For multiple selected languages, `find_regex.py --lang Spanish,Portuguese --text` and
 `push_find_regex_changes.py --subset-of-langs` are the corresponding options. The original
-and replacement blocks must contain the same languages in the same order. The current
-multi-language replacement path should be tested carefully on a small sample before saving;
-prefer separate single-language runs when practical.
+and replacement blocks must contain the same languages in the same order, each with
+its heading and without leading text outside the language sections. Duplicate or
+reordered language headings are rejected. If any changed section no longer matches the
+original snapshot, the whole page is skipped. The multi-language replacement path should
+still be tested carefully on a small sample before saving.
 
 The push script can also read embedded summaries in `Would save with comment = ...` or
 `Skipped, no changes; previous comment = ...` lines preceding the corresponding text block.
@@ -198,9 +204,12 @@ The push script can also read embedded summaries in `Would save with comment = .
 a fallback. Supply a summary if none is embedded.
 
 By default, the script iterates replacement-file blocks, using their embedded page indices
-for positional range selection. This differs from the filtered candidate numbering of
-`push_manual_changes.py`. An explicit `--pagefile` or `--pages` selects live pages instead;
-only pages with matching replacement records are changed.
+for positional range selection (or sequential block numbers if
+`--ignore-embedded-page-indices` is specified). This differs from the filtered candidate
+numbering of `push_manual_changes.py`. An explicit `--pagefile` or `--pages` selects live
+pages instead; only pages with matching replacement records are changed. With the default
+replacement-block iterator, exactly unchanged records are skipped before issuing live
+requests, but retain their original indices for range selection.
 
 # Faster live retrieval and editing
 
@@ -224,7 +233,15 @@ Omit `--preload` to use ordinary individual reads.
 Both push scripts support `--jobs N` (1–3). Omitting it retains the legacy execution path;
 `--jobs 1` explicitly selects the new sequential path, while 2 or 3 permits simultaneous
 page processing and saving. Other scripts do not automatically support concurrent editing
-just because they use the common argument parser.
+just because they use the common argument parser. Developers can opt in an audited script
+that uses the shared `blib.do_pagefile_cats_refs()` live-edit driver by adding
+`supports_concurrent_edits=True` to its `blib.create_argparser()` call (do not also call
+`concurrent_edit.add_arguments()`). Review its callback and state first: callbacks can run
+out of order and simultaneously, must be safe on independent pages, and must return
+replacement text/summary rather than directly saving pages. Scripts that call
+`blib.do_edit()` directly or depend on save order need a separate integration.
+Concurrent mode cannot be used for offline input, `--find-regex-output`, or
+`no_fetch_text=True`.
 
 The new path is currently restricted to Pywikibot 11.10.0 and an existing cookie-based
 login (not OAuth). Log in normally before using it. It uses separate HTTP sessions for
@@ -261,16 +278,23 @@ worker queue. The revision used for conflict protection is still the revision
 associated with the preloaded text; preloading earlier can increase the time between
 read and save, so conflicts remain possible and are not automatically overwritten.
 
-Supported sources are explicit live `--pages` or `--pagefile` lists and the default candidate
-list of `push_manual_changes.py`. For `push_find_regex_changes.py`, supply an explicit live
-page list; its default replacement-block iterator does not support editing preloads.
-Do not combine `--edit-preload` with `--preload` or dump/category/reference input.
+Supported sources are explicit live `--pages` or `--pagefile` lists, default page lists
+passed to the common driver, and both push scripts' normal candidate sources (including
+replacement-file blocks for `push_find_regex_changes.py`). Do not combine
+`--edit-preload` with `--preload` or dump/category/reference input.
 
 ```sh
 uv run src/wingerbot/push_manual_changes.py --origfile original.txt \
     --direcfile replacement.txt --comment 'update usage examples' \
     --jobs 3 --edit-preload 10 --diff 1 100
+
+uv run src/wingerbot/push_find_regex_changes.py --origfile original-pages.txt \
+    --direcfile replacement-pages.txt --comment 'update entries' \
+    --jobs 3 --edit-preload 10 --diff 1 100
 ```
+
+No separate page list is needed with `push_find_regex_changes.py`; the edited blocks
+are preloaded with the same revision and template metadata as manual changes.
 
 Batch size 10 is a conservative starting point. In successful 200-edit tests with three
 workers, preloading reduced API requests from 600 to 208–220, and internal execution time
@@ -404,7 +428,12 @@ Run the offline concurrent-edit tests with:
 
 ```sh
 uv run python -m unittest discover -s src/wingerbot -p test_concurrent_edit.py -v
+uv run python -m unittest discover -s src/wingerbot -p test_push_find_regex_changes.py -v
 ```
+
+The latter exercises the actual shared-driver and find-regex callbacks with in-memory wiki
+pages, including unchanged blocks, range selection, single/multiple language sections,
+explicit page lists, new-page protection and an edit conflict after preloading.
 
 # Setting up Pywikibot
 

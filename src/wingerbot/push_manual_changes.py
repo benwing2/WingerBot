@@ -248,7 +248,7 @@ def process_text_on_page_pushing_split_manual_changes(p):
     return text, combine_notes_with_comment(notes)
 
 
-params = blib.create_argparser("Push manual changes to Wiktionary")
+params = blib.create_argparser("Push manual changes to Wiktionary", supports_concurrent_edits=True)
 params.add_argument(
     "--direcfile",
     help="File containing templates to change, as output by various scripts with --from-to",
@@ -274,7 +274,6 @@ params.add_argument("--full-lines", action="store_true", help="Changes are full 
 
 params.add_argument("--start-line", type=int, help="Legacy directive line start")
 params.add_argument("--end-line", type=int, help="Legacy directive line end")
-blib.concurrent_edit.add_arguments(params)
 args = params.parse_args()
 start, end = blib.parse_start_end(args.start, args.end)
 if args.origfile:

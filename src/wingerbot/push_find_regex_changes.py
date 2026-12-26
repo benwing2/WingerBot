@@ -10,6 +10,8 @@ from wingerbot.blib import msg
 # section) from which `contents` was derived. We need `origcontents` so we can check to see if the page (or specific
 # language section) was changed by someone else in the meantime; if so, we can't save.
 def process_text_on_page(p, contents, prev_comment, origcontents):
+    args = p.args
+
     def normalize_text(text):
         if text is None:
             return text
@@ -24,21 +26,28 @@ def process_text_on_page(p, contents, prev_comment, origcontents):
         # Strip final newline because msg() adds one.
         contents_minus_newline = contents
         if contents_minus_newline.endswith("\n"):
-            contents_minus_newline = contents_minus_newline[-1]
+            contents_minus_newline = contents_minus_newline[:-1]
         msg(contents_minus_newline)
         msg("------- end text --------")
-    jobsval = getattr(args, "jobs", 1) or 1
-    if jobsval > 1 and origcontents is None and p.concurrent_page_exists:
-        p.errandmsg("WARNING: Existing page has no original snapshot, skipping")
-        return
-    page_exists = (p.concurrent_page_exists if jobsval > 1 else p.text) and origcontents is not None
+    # An existing page can be empty. Determine existence independently of
+    # its text and of the number of worker threads. In concurrent mode this
+    # is the existence of the exact revision used for conflict protection.
+    page_exists = p.concurrent_page_exists
+    if page_exists is None:
+        page_exists = p.page.exists()
     if not page_exists:
+        if origcontents is not None:
+            p.errandmsg("WARNING: Page from original snapshot no longer exists, not recreating")
+            return
         if args.lang_only or args.subset_of_langs or not args.allow_page_creation:
             p.errandmsg(
                 "WARNING: Trying to create page when --lang-only, --subset-of-langs or not --allow-page-creation"
             )
             return
     else:
+        if origcontents is None:
+            p.errandmsg("WARNING: Existing page has no original snapshot, skipping")
+            return
         if args.lang_only or args.subset_of_langs:
             secs = blib.split_text_into_sections(p.text, p.msg)
             sections = secs.sections
@@ -47,6 +56,9 @@ def process_text_on_page(p, contents, prev_comment, origcontents):
             def replace_lang_section(lang, newsectext, origsectext):
                 newsectext = blib.normalize_text_for_save(newsectext)
                 supposed_cursectext = blib.normalize_text_for_save(origsectext)
+                if sum(name == lang for _, name in secs.lang_list) > 1:
+                    p.errandmsg("WARNING: Multiple live %s sections, skipping page" % lang)
+                    return False
                 if lang not in sections_by_lang:
                     p.errandmsg("WARNING: Couldn't find %s section, skipping page; showing our changes:" % lang)
                     blib.show_diff(supposed_cursectext, newsectext)
@@ -79,6 +91,15 @@ def process_text_on_page(p, contents, prev_comment, origcontents):
                 return True
 
             if args.lang_only:
+                # Don't allow an accidental full-page or wrong-language block
+                # to insert unrelated language sections into the live page.
+                expected = [] if args.origfile_no_lang_header else [args.lang_only]
+                for block in (origcontents, contents):
+                    block_sections = blib.split_text_into_sections(block, p.msg)
+                    block_langs = [lang for _, lang in block_sections.lang_list]
+                    if block_langs != expected or (expected and block_sections.sections[0]):
+                        p.errandmsg("WARNING: Language headings don't match --lang-only, skipping page")
+                        return
                 changed = replace_lang_section(args.lang_only, contents, origcontents)
                 if not changed:
                     return
@@ -89,14 +110,18 @@ def process_text_on_page(p, contents, prev_comment, origcontents):
                 contentssec = blib.split_text_into_sections(contents, p.msg)
                 contents_sections = contentssec.sections
                 contents_sections_by_lang = contentssec.sections_by_lang
-                if origcontents_sections_by_lang != contents_sections_by_lang:
+                if (not origsec.lang_list or origsec.lang_list != contentssec.lang_list
+                    or origcontents_sections[0] or contents_sections[0]
+                    or len(origsec.lang_list) != len(origcontents_sections_by_lang)
+                    or len(contentssec.lang_list) != len(contents_sections_by_lang)):
                     p.errandmsg(
-                        "WARNING: Languages differ or have been rearranged between original and replacement text, not saving"
+                        "WARNING: Languages differ, have been rearranged or are duplicated in original and replacement text, not saving"
                     )
                     return
                 for lang, langsec in origcontents_sections_by_lang.items():
-                    lang_origcontents = origcontents_sections[langsec]
-                    lang_contents = contents_sections[langsec]
+                    lang_origcontents = origcontents_sections[langsec - 1] + origcontents_sections[langsec]
+                    newlangsec = contents_sections_by_lang[lang]
+                    lang_contents = contents_sections[newlangsec - 1] + contents_sections[newlangsec]
                     if lang_origcontents == lang_contents:
                         p.msg("Skipping contents for %s because no change" % lang)
                     elif not replace_lang_section(lang, lang_contents, lang_origcontents):
@@ -129,9 +154,9 @@ def process_text_on_page(p, contents, prev_comment, origcontents):
     return contents.rstrip("\n"), comment
 
 
-if __name__ == "__main__":
+def main(argv=None):
     parser = blib.create_argparser(
-        "Push changes made to find_regex.py output files"
+        "Push changes made to find_regex.py output files", supports_concurrent_edits=True,
     )
     parser.add_argument("--direcfile", help="File containing new text of pages.")
     parser.add_argument("--origfile", help="File containing original (unchanged) text of pages.")
@@ -150,57 +175,86 @@ if __name__ == "__main__":
         help="find_regex.py output contains a subset of all languages on the page.",
     )
     parser.add_argument("--allow-page-creation", action="store_true", help="Allow page creation.")
-    blib.concurrent_edit.add_arguments(parser)
-    args = parser.parse_args()
+    args = parser.parse_args(argv)
+    if args.lang_only and args.subset_of_langs:
+        parser.error("--lang-only and --subset-of-langs cannot be combined")
+    if args.subset_of_langs and args.origfile_no_lang_header:
+        parser.error("--subset-of-langs requires language headers")
+    if args.edit_preload and (args.jobs is None or args.preload):
+        parser.error("--edit-preload requires --jobs and cannot be combined with --preload")
     start, end = blib.parse_start_end(args.start, args.end)
 
     origpages = {}
 
     if args.origfile:
-        origlines = open(args.origfile, "r", encoding="utf-8")
-        for index, pagetitle, text, comment in blib.yield_text_from_find_regex(origlines, args.verbose):
-            origpages[pagetitle] = text
+        with open(args.origfile, "r", encoding="utf-8") as origlines:
+            for index, pagetitle, text, comment in blib.yield_text_from_find_regex(origlines, args.verbose):
+                if args.jobs is not None and pagetitle in origpages and origpages[pagetitle] != text:
+                    raise ValueError(f"Conflicting original snapshots for {pagetitle}")
+                origpages[pagetitle] = text
 
-    lines = open(args.direcfile, "r", encoding="utf-8")
+    with open(args.direcfile, "r", encoding="utf-8") as lines:
+        if blib.args_has_non_default_pages(args):
+            newpages = {}
+            for index, pagetitle, text, comment in blib.yield_text_from_find_regex(lines, args.verbose):
+                if args.jobs is not None and pagetitle in newpages and newpages[pagetitle] != (text, comment):
+                    raise ValueError(f"Conflicting replacement blocks for {pagetitle}")
+                newpages[pagetitle] = (text, comment)
 
-    if blib.args_has_non_default_pages(args):
-        newpages = {}
-        for index, pagetitle, text, comment in blib.yield_text_from_find_regex(lines, args.verbose):
-            newpages[pagetitle] = (text, comment)
-
-        def do_process_text_on_page(p):
-            origcontents = origpages.get(p.title, None)
-            newtext, comment = newpages.get(p.title, (None, None))
-            if not newtext:
-                p.msg("Skipping because not found in among new page contents")
-                return
-            if origcontents == newtext:
-                p.msg("Skipping contents because no change")
-                return
-            return process_text_on_page(p, newtext, comment, origcontents)
-
-        blib.do_pagefile_cats_refs(args, start, end, do_process_text_on_page)
-
-    else:
-        if args.edit_preload:
-            raise ValueError("--edit-preload requires explicit live page sources in this script")
-        index_pagetitle_text_comment = blib.yield_text_from_find_regex(lines, args.verbose)
-        with blib.concurrent_edit.editing(args, blib.site, blib.errmsg) as pool:
-            for _, (index, pagetitle, newtext, comment) in blib.iter_items(
-                index_pagetitle_text_comment, start, end, get_name=lambda x: x[1], get_index=lambda x: x[0]
-            ):
-                origcontents = origpages.get(pagetitle, None)
+            def do_process_text_on_page(p):
+                origcontents = origpages.get(p.title, None)
+                newtext, comment = newpages.get(p.title, (None, None))
+                if not newtext:
+                    p.msg("Skipping because not found in among new page contents")
+                    return
                 if origcontents == newtext:
-                    msg("Page %s %s: Skipping contents because no change" % (index, pagetitle))
-                else:
+                    p.msg("Skipping contents because no change")
+                    return
+                return process_text_on_page(p, newtext, comment, origcontents)
 
+            blib.do_pagefile_cats_refs(args, start, end, do_process_text_on_page)
+
+        else:
+            if args.preload:
+                parser.error("--preload requires explicit read-only live page sources; use --edit-preload with --jobs")
+            if args.jobs is not None and any(
+                getattr(args, flag, False) for flag in ("stdin", "find_regex", "begin_end", "find_regex_output")
+            ):
+                parser.error("Concurrent editing supports live pages only")
+
+            def candidate_changes():
+                records = blib.yield_text_from_find_regex(lines, args.verbose)
+                for index, (_, pagetitle, newtext, comment) in blib.iter_items(
+                    records, start, end, get_name=lambda x: x[1],
+                    get_index=None if args.ignore_embedded_page_indices else lambda x: x[0],
+                ):
+                    origcontents = origpages.get(pagetitle, None)
+                    if origcontents == newtext:
+                        msg("Page %s %s: Skipping contents because no change" % (index, pagetitle))
+                    else:
+                        yield index, pagetitle, newtext, comment, origcontents
+
+            with blib.concurrent_edit.editing(args, blib.site, blib.errmsg) as pool:
+                candidates = candidate_changes()
+                if args.edit_preload:
+                    prepared = blib.iter_preloaded_pages(
+                        candidates, args.edit_preload, lambda record: record[1], edit_pool=pool, templates=True,
+                    )
+                else:
+                    prepared = ((record, None) for record in candidates)
+                for (index, pagetitle, newtext, comment, origcontents), page in prepared:
                     def do_process_page(p, newtext=newtext, comment=comment, origcontents=origcontents):
                         return process_text_on_page(p, newtext, comment, origcontents)
 
                     if pool is None:
                         blib.do_edit(args, index, pagetitle, do_process_page)
                     else:
-                        title = blib.Page(blib.site, pagetitle).title()
-                        pool.submit(title, lambda index=index, title=title, callback=do_process_page: blib.concurrent_do_edit(args, index, title, callback))
+                        title = page.title() if page is not None else blib.Page(blib.site, pagetitle).title()
+                        pool.submit(title, lambda index=index, title=title, callback=do_process_page, page=page:
+                            blib.concurrent_do_edit(args, index, title, callback, preloaded=page))
 
-        blib.elapsed_time()
+            blib.elapsed_time()
+
+
+if __name__ == "__main__":
+    main()

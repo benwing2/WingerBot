@@ -43,6 +43,9 @@ class ProcessPageParams:
         self.title = pagetitle
         self.text = pagetext
         self.page = page
+        # True/False when the concurrent path has fetched or checked the page.
+        # None for legacy callbacks (which can inspect their live Page if needed).
+        self.concurrent_page_exists: bool | None = None
         self.prev_comment = prev_comment
         self.msg_index = msg_index
         self.index_suffix = ""
@@ -1318,6 +1321,7 @@ starttime = time.time()
 
 def create_argparser(
     desc, no_beginning_line=False, suppress_start_end=False, no_include_pagefile=False, no_include_stdin=False,
+    *, supports_concurrent_edits=False,
 ):
     if not no_beginning_line:
         msg("Beginning at %s" % time.ctime(starttime))
@@ -1448,6 +1452,8 @@ def create_argparser(
         )
     parser.add_argument("--preload", type=int, choices=range(1, 501), metavar="N",
                         help="Batch live --pages/--pagefile reads (read-only, no --jobs)")
+    if supports_concurrent_edits:
+        concurrent_edit.add_arguments(parser)
     return parser
 
 
@@ -1589,11 +1595,36 @@ def do_handle_stdin_retval(args, retval, text, prev_comment, pagemsg, output_for
 # If `process_index` is given, it should be a function of one argument that will process the page index prior to
 # displaying messages with that index. The passed-in index will be an integer or string and the return value should be
 # the same. This can be used e.g. to create multi-level indices.
+def iter_preloaded_pages(items, batch_size, get_title, *, edit_pool=None, templates=False):
+    """Yield (original item, fully preloaded Page) in input order.
+
+    Items can carry indices, per-page callbacks or replacement text; the
+    producer owns them until the corresponding page is dispatched. Consume
+    all API continuation before handing any Page to a worker.
+    """
+    from contextlib import nullcontext
+
+    items = iter(items)
+    while batch := list(itertools.islice(items, batch_size)):
+        with edit_pool.preloading(len(batch)) if edit_pool is not None else nullcontext():
+            pages = [Page(site, get_title(item)) for item in batch]
+            loaded = {page.title(): page for page in site.preloadpages(
+                pages, groupsize=batch_size, templates=templates)}
+            for page in pages:
+                if page.title() not in loaded:
+                    raise RuntimeError("Preload omitted page: %s" % page.title())
+        for item, page in zip(batch, pages):
+            yield item, loaded[page.title()]
+        # Do not retain the previous batch while retrieving the next one.
+        del pages, loaded, batch
+
+
 def do_pagefile_cats_refs(args, *pos, **kwargs):
+    concurrent_edit.validate_arguments(args)
     if getattr(args, "edit_preload", None):
         if (getattr(args, "jobs", None) is None or getattr(args, "preload", None)
             or getattr(args, "prefix_pages", "-") != "-" or any(getattr(args, flag, None) for flag in (
-                "stdin", "find_regex", "begin_end", "cats", "category_file", "refs", "specials", "contribs",
+                "stdin", "find_regex", "begin_end", "cats", "category_file", "refs", "pages_and_refs", "specials", "contribs",
                 "prefix_namespace", "namespaces", "pages_from_find_regex", "pages_from_previous_output",
                 "find_regex_output")) or kwargs.get("default_cats") or kwargs.get("default_refs")
             or not (args.pages or args.pagefile or kwargs.get("default_pages"))):
@@ -1601,7 +1632,7 @@ def do_pagefile_cats_refs(args, *pos, **kwargs):
     if getattr(args, "preload", None):
         if (args.save or getattr(args, "jobs", None) is not None or not (args.pages or args.pagefile) or
             getattr(args, "prefix_pages", "-") != "-" or any(getattr(args, flag, None) for flag in (
-                "stdin", "find_regex", "begin_end", "cats", "category_file", "refs", "specials", "contribs",
+                "stdin", "find_regex", "begin_end", "cats", "category_file", "refs", "pages_and_refs", "specials", "contribs",
                 "prefix_namespace", "namespaces", "pages_from_find_regex", "pages_from_previous_output"))
         ):
             raise ValueError("--preload requires read-only live --pages or --pagefile without --jobs")
@@ -1609,6 +1640,9 @@ def do_pagefile_cats_refs(args, *pos, **kwargs):
         return _do_pagefile_cats_refs(args, *pos, **kwargs)
     if any(getattr(args, flag, False) for flag in ("stdin", "find_regex", "begin_end", "find_regex_output")):
         raise ValueError("Concurrent mode supports live page sources only")
+    # no_fetch_text is the seventh positional argument after args in _do_pagefile_cats_refs.
+    if kwargs.get("no_fetch_text") or (len(pos) > 6 and pos[6]):
+        raise ValueError("Concurrent editing requires fetching the full base revision")
     with concurrent_edit.editing(args, site, errmsg) as pool:
         _do_pagefile_cats_refs(args, *pos, **kwargs, edit_pool=pool)
     elapsed_time()
@@ -1704,13 +1738,15 @@ def _do_pagefile_cats_refs(
 
     def do_process_text_on_page(
         index: Index, pagetitle: str, text: str, page: Page | None, prev_comment: ChangelogComment | None,
-        pagemsg: PagemsgCallback
+        pagemsg: PagemsgCallback, concurrent_page_exists: bool | None = None,
     ) -> ProcessPageRetval:
         def errandpagemsg(txt: str) -> None:
             errandmsg("Page %s %s: %s" % (index, pagetitle, txt))
 
         def call_process(text_to_call: str) -> ProcessPageRetval:
-            return process(ProcessPageParams(args, index, pagetitle, text_to_call, page=page, prev_comment=prev_comment))
+            p = ProcessPageParams(args, index, pagetitle, text_to_call, page=page, prev_comment=prev_comment)
+            p.concurrent_page_exists = concurrent_page_exists
+            return process(p)
 
         if page_should_be_filtered_out(pagetitle, errandpagemsg):
             return None
@@ -1754,7 +1790,8 @@ def _do_pagefile_cats_refs(
 
         def do_process_page(p: ProcessPageParams) -> ProcessPageRetval:
             pagetext = p.text if edit_pool is not None else (safe_page_text(p.page, p.errandmsg) if not no_fetch_text else "")
-            return do_process_text_on_page(p.index, p.title, pagetext, p.page, None, p.msg)
+            return do_process_text_on_page(p.index, p.title, pagetext, p.page, None, p.msg,
+                                           concurrent_page_exists=p.concurrent_page_exists)
 
         if args.find_regex_output:
             # We are reading from Wiktionary but asked to output in find_regex format.
@@ -1841,28 +1878,16 @@ def _do_pagefile_cats_refs(
 
     elif getattr(args, "preload", None) or getattr(args, "edit_preload", None):
         # Preserve original indices and bound the amount of cached text.
-        from itertools import islice
-        from contextlib import nullcontext
         edit_preload = getattr(args, "edit_preload", None)
         batch_size = edit_preload or args.preload
+
         def preload_items(items):
-            items = iter(items)
-            while batch := list(islice(items, batch_size)):
-                # Outstanding edits can continue while the next batch loads.
-                # Sessions shares the HTTP capacity with the producer.
-                with edit_pool.preloading(len(batch)) if edit_pool is not None else nullcontext():
-                    pages = [(index, Page(site, title)) for index, title in batch]
-                    # Fully consume continuation before handing page objects to workers.
-                    loaded = {page.title(): page for page in site.preloadpages(
-                        (page for _, page in pages), groupsize=batch_size, templates=bool(edit_preload))}
-                    for _, page in pages:
-                        if page.title() not in loaded:
-                            raise RuntimeError("Preload omitted page: %s" % page.title())
-                for index, page in pages:
-                    process_pywikibot_page(index, loaded[page.title()])
-                # Keep only outstanding worker pages, not the whole previous batch,
-                # while the next batch is retrieved.
-                del pages, loaded
+            for (index, _), page in iter_preloaded_pages(
+                items, batch_size, lambda item: item[1],
+                edit_pool=edit_pool, templates=bool(edit_preload),
+            ):
+                process_pywikibot_page(index, page)
+
         if args.pages:
             preload_items(iter_items(split_arg(args.pages, canonicalize=canonicalize_pagename), start, end))
         if args.pagefile:

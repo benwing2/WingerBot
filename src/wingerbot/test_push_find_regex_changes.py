@@ -1,0 +1,317 @@
+"""Offline integration tests for the real blib and push_find_regex_changes paths.
+
+Use in-memory wiki pages and stand-ins for the two external packages so
+importing blib cannot log in or contact a wiki.
+"""
+from argparse import Namespace
+from contextlib import contextmanager, redirect_stderr, redirect_stdout
+from io import StringIO
+from pathlib import Path
+from tempfile import TemporaryDirectory
+from threading import Event, Lock
+from types import ModuleType, SimpleNamespace
+from unittest.mock import patch
+import importlib
+import sys
+import unittest
+
+
+class NoPageError(Exception):
+    pass
+
+
+class EditConflictError(Exception):
+    pass
+
+
+class FakeSite:
+    def __init__(self, texts):
+        self.revisions = {title: (1, text) for title, text in texts.items()}
+        self.preloads = []
+        self.saves = []
+        self.conflict_after_preload = None
+        self.lock = Lock()
+
+    def username(self):
+        return 'TestBot'
+
+    def preloadpages(self, pages, *, groupsize, templates):
+        pages = list(pages)
+        self.preloads.append((tuple(p.title() for p in pages), groupsize, templates))
+        # Yield in reverse order to verify that the caller restores input order.
+        for page in reversed(pages):
+            page.load()
+            yield page
+        if self.conflict_after_preload:
+            title = self.conflict_after_preload
+            if title in {p.title() for p in pages}:
+                self.revisions[title] = (2, 'intervening revision')
+                self.conflict_after_preload = None
+
+
+class FakePage:
+    def __init__(self, site, title):
+        self.site = site
+        self._title = title.replace('_', ' ')
+        self._link = SimpleNamespace(_text=title)
+        self.loaded = False
+
+    def title(self):
+        return self._title
+
+    def load(self):
+        self.snapshot = self.site.revisions.get(self._title)
+        self.loaded = True
+
+    def get(self, get_redirect=False):
+        if not self.loaded:
+            self.load()
+        if self.snapshot is None:
+            raise NoPageError(self._title)
+        return self.snapshot[1]
+
+    @property
+    def text(self):
+        if hasattr(self, 'new_text'):
+            return self.new_text
+        try:
+            return self.get()
+        except NoPageError:
+            return ''
+
+    @text.setter
+    def text(self, text):
+        self.new_text = text
+
+    def exists(self):
+        if not self.loaded:
+            self.load()
+        return self.snapshot is not None
+
+    @property
+    def latest_revision_id(self):
+        return self.snapshot[0]
+
+    @property
+    def latest_revision(self):
+        return SimpleNamespace(timestamp=f'time-{self.latest_revision_id}')
+
+    def botMayEdit(self):
+        return True
+
+    def save(self, **kwargs):
+        with self.site.lock:
+            current = self.site.revisions.get(self._title)
+            if kwargs.get('nocreate') and (
+                not current or kwargs['baserevid'] != current[0]
+                or kwargs['basetimestamp'] != f'time-{current[0]}'
+            ):
+                raise EditConflictError(self._title)
+            if kwargs.get('createonly') and current is not None:
+                raise EditConflictError(self._title)
+            self.site.saves.append((self._title, self.text, kwargs))
+            self.site.revisions[self._title] = ((current[0] + 1) if current else 1, self.text)
+
+
+class PushFindRegexTests(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        # Isolate the test package, even if an installed wingerbot has already
+        # been imported by other tests.
+        package = ModuleType('wingerbot')
+        package.__path__ = [str(Path(__file__).resolve().parent)]
+        pywikibot = ModuleType('pywikibot')
+        pywikibot.Site = lambda: FakeSite({})
+        pywikibot.Page = pywikibot.Category = FakePage
+        pywikibot.output = lambda _: None
+        pywikibot.exceptions = SimpleNamespace(NoPageError=NoPageError, EditConflictError=EditConflictError)
+        modules = {'wingerbot': package, 'pywikibot': pywikibot}
+        for name in ('mwparserfromhell', 'mwparserfromhell.nodes',
+                     'mwparserfromhell.nodes.extras', 'mwparserfromhell.wikicode'):
+            modules[name] = ModuleType(name)
+        for name, attr in (('mwparserfromhell.nodes', 'Template'),
+                           ('mwparserfromhell.nodes.extras', 'Parameter'),
+                           ('mwparserfromhell.wikicode', 'Wikicode')):
+            setattr(modules[name], attr, type(attr, (), {}))
+        # Restoring sys.modules after this class leaves other test suites alone.
+        patcher = patch.dict(sys.modules, modules)
+        patcher.start()
+        cls.addClassCleanup(patcher.stop)
+        for name in ('wingerbot.blib', 'wingerbot.concurrent_edit', 'wingerbot.push_find_regex_changes'):
+            sys.modules.pop(name, None)
+        cls.blib = importlib.import_module('wingerbot.blib')
+        cls.push = importlib.import_module('wingerbot.push_find_regex_changes')
+
+    def run_push(self, orig, repl, texts, *flags, conflict=None):
+        def write_blocks(path, records):
+            with path.open('w', encoding='utf-8') as f:
+                for index, title, text in records:
+                    f.write(f'Page {index} {title}: -------- begin text --------\n')
+                    if text:
+                        f.write(text.rstrip('\n') + '\n')
+                    f.write('-------- end text --------\n')
+
+        site = FakeSite(texts)
+        site.conflict_after_preload = conflict
+        concurrent = self.blib.concurrent_edit
+        pools = []
+
+        @contextmanager
+        def editing(args, site, report):
+            concurrent.validate_arguments(args)
+            if args.jobs is None:
+                yield None
+                return
+            pool = concurrent.Pool(args.jobs, Event(), report)
+            pools.append(pool)
+            try:
+                yield pool
+            except BaseException:
+                pool.finish(abort=True)
+                raise
+            else:
+                pool.finish()
+
+        with TemporaryDirectory() as directory, redirect_stdout(StringIO()) as out, redirect_stderr(StringIO()) as err:
+            origfile, replfile = Path(directory) / 'original', Path(directory) / 'replacement'
+            write_blocks(origfile, orig)
+            write_blocks(replfile, repl)
+            with patch.object(self.blib, 'site', site), patch.object(concurrent, 'editing', editing):
+                self.push.main(['--origfile', str(origfile), '--direcfile', str(replfile),
+                                '--comment', 'test', *flags])
+        return site, pools, out.getvalue(), err.getvalue()
+
+    def test_directive_preload_embedded_range_and_conflict_check(self):
+        orig = [(5, 'outside', 'x'), (13, 'one', 'old'), (18, 'unchanged', 'same'),
+                (24, 'stale', 'old'), (30, 'also outside', 'x')]
+        repl = [(5, 'outside', 'y'), (13, 'one', 'new'), (18, 'unchanged', 'same'),
+                (24, 'stale', 'new'), (30, 'also outside', 'y')]
+        site, pools, out, _ = self.run_push(
+            orig, repl, {'outside': 'x', 'one': 'old', 'unchanged': 'same', 'stale': 'someone else',
+                         'also outside': 'x'},
+            '--jobs', '3', '--edit-preload', '2', '--save', '13', '24')
+        self.assertEqual(site.preloads, [(('one', 'stale'), 2, True)])
+        self.assertEqual([x[:2] for x in site.saves], [('one', 'new')])
+        self.assertEqual(site.saves[0][2]['baserevid'], 1)
+        self.assertEqual(site.saves[0][2]['basetimestamp'], 'time-1')
+        self.assertTrue(site.saves[0][2]['nocreate'])
+        self.assertEqual(pools[0].counts, {'saved': 1, 'unchanged-or-skipped': 1})
+        self.assertIn('Page 13 one:', out)
+        self.assertIn('Page 18 unchanged:', out)
+        self.assertIn('Page 24 stale:', out)
+
+    def test_directive_preload_ordinal_range(self):
+        orig = [(10, 'a', 'old'), (20, 'b', 'old'), (30, 'c', 'old')]
+        repl = [(10, 'a', 'new-a'), (20, 'b', 'new-b'), (30, 'c', 'new-c')]
+        site, pools, out, _ = self.run_push(
+            orig, repl, {'a': 'old', 'b': 'old', 'c': 'old'},
+            '--jobs', '1', '--edit-preload', '1', '--ignore-embedded-page-indices', '--save', '2', '3')
+        self.assertEqual(site.preloads, [(('b',), 1, True), (('c',), 1, True)])
+        self.assertEqual([x[:2] for x in site.saves], [('b', 'new-b'), ('c', 'new-c')])
+        self.assertIn('Page 2 b:', out)
+        self.assertIn('Page 3 c:', out)
+
+    def test_revision_changed_after_preload(self):
+        site, pools, _, _ = self.run_push(
+            [(1, 'a', 'old')], [(1, 'a', 'new')], {'a': 'old'},
+            '--jobs', '1', '--edit-preload', '10', '--save', conflict='a')
+        self.assertEqual(site.saves, [])
+        self.assertEqual(site.revisions['a'], (2, 'intervening revision'))
+        self.assertEqual(pools[0].counts, {'conflict': 1})
+
+    def test_explicit_page_list_existence_and_creation_protection(self):
+        # The explicit-list path constructs a second ProcessPageParams for
+        # the callback. It must retain the fetched revision's existence flag.
+        site, pools, _, err = self.run_push(
+            [(1, 'deleted', 'old')], [(1, 'deleted', 'new'), (2, 'existing', 'new'),
+                                     (3, 'newpage', 'new')],
+            {'existing': 'existing text'},
+            '--pages', 'deleted,existing,newpage', '--allow-page-creation',
+            '--jobs', '2', '--edit-preload', '10', '--save')
+        self.assertEqual([x[:2] for x in site.saves], [('newpage', 'new')])
+        self.assertTrue(site.saves[0][2]['createonly'])
+        self.assertIn('no longer exists', err)
+        self.assertIn('no original snapshot', err)
+
+    def test_legacy_and_jobs_one_existing_empty_page(self):
+        for flags in ((), ('--jobs', '1'), ('--jobs', '2', '--edit-preload', '10')):
+            with self.subTest(flags=flags):
+                site, _, _, _ = self.run_push(
+                    [(1, 'a', '')], [(1, 'a', 'new')], {'a': ''}, '--save', *flags)
+                self.assertEqual([x[:2] for x in site.saves], [('a', 'new')])
+
+    def test_single_language_preserves_other_current_sections(self):
+        orig = [(7, 'a', '==Spanish==\nold')]
+        repl = [(7, 'a', '==Spanish==\nnew')]
+        site, _, _, _ = self.run_push(
+            orig, repl, {'a': '==English==\nnew unrelated text\n==Spanish==\nold'},
+            '--lang-only', 'Spanish', '--jobs', '3', '--edit-preload', '10', '--save')
+        self.assertEqual(site.saves[0][1], '==English==\nnew unrelated text\n==Spanish==\nnew')
+
+    def test_wrong_language_replacement_and_duplicate_live_language(self):
+        orig = [(7, 'a', '==Spanish==\nold')]
+        site, _, _, _ = self.run_push(
+            orig, [(7, 'a', '==French==\nnew')], {'a': '==Spanish==\nold'},
+            '--lang-only', 'Spanish', '--jobs', '2', '--edit-preload', '10', '--save')
+        self.assertEqual(site.saves, [])
+        site, _, _, _ = self.run_push(
+            orig, [(7, 'a', '==Spanish==\nnew')], {'a': '==Spanish==\nold\n==Spanish==\nother'},
+            '--lang-only', 'Spanish', '--jobs', '2', '--edit-preload', '10', '--save')
+        self.assertEqual(site.saves, [])
+
+    def test_headerless_single_language(self):
+        site, _, _, _ = self.run_push(
+            [(7, 'a', 'old')], [(7, 'a', 'new')], {'a': '==English==\nother\n==Spanish==\nold'},
+            '--lang-only', 'Spanish', '--origfile-no-lang-header', '--jobs', '1',
+            '--edit-preload', '10', '--save')
+        self.assertEqual(site.saves[0][1], '==English==\nother\n==Spanish==\nnew')
+
+    def test_multiple_language_sections_preserve_headers_and_other_text(self):
+        orig = [(7, 'a', '==English==\nold en\n==Spanish==\nold es')]
+        repl = [(7, 'a', '==English==\nnew en\n==Spanish==\nnew es')]
+        live = '==English==\nold en\n==French==\nother\n==Spanish==\nold es'
+        site, _, _, _ = self.run_push(
+            orig, repl, {'a': live}, '--subset-of-langs', '--jobs', '3', '--edit-preload', '10', '--save')
+        self.assertEqual(site.saves[0][1],
+                         '==English==\nnew en\n==French==\nother\n==Spanish==\nnew es')
+        # An intervening change in either selected language must prevent the
+        # entire save, including a change already prepared for another language.
+        site, _, _, _ = self.run_push(
+            orig, repl, {'a': live.replace('old es', 'intervening')},
+            '--subset-of-langs', '--jobs', '3', '--edit-preload', '10', '--save')
+        self.assertEqual(site.saves, [])
+
+    def test_dry_run(self):
+        site, pools, _, _ = self.run_push(
+            [(1, 'a', 'old')], [(1, 'a', 'new')], {'a': 'old'},
+            '--jobs', '2', '--edit-preload', '10')
+        self.assertEqual(site.saves, [])
+        self.assertEqual(pools[0].counts, {'would-save': 1})
+
+    def test_shared_preload_validates_whole_batch(self):
+        site = FakeSite({'a': 'a', 'b': 'b'})
+
+        def omit_last(pages, **kwargs):
+            for page in pages[:1]:
+                page.load()
+                yield page
+
+        with patch.object(self.blib, 'site', site), patch.object(site, 'preloadpages', omit_last):
+            pages = self.blib.iter_preloaded_pages([(1, 'a'), (2, 'b')], 10, lambda item: item[1])
+            with self.assertRaisesRegex(RuntimeError, 'Preload omitted page: b'):
+                next(pages)
+
+    def test_generic_opt_in_and_validation(self):
+        parser = self.blib.create_argparser('example', no_beginning_line=True, supports_concurrent_edits=True)
+        args = parser.parse_args(['--jobs', '3', '--edit-preload', '10', '--save', '--pages', 'a'])
+        self.assertEqual(args.jobs, 3)
+        self.assertEqual(args.edit_preload, 10)
+        args = self.blib.create_argparser('example', no_beginning_line=True).parse_args([])
+        self.assertFalse(hasattr(args, 'jobs'))
+        with self.assertRaisesRegex(ValueError, 'requires --jobs'):
+            self.blib.do_pagefile_cats_refs(
+                Namespace(jobs=None, edit_journal='journal', save=True), None, None, lambda p: None)
+
+
+if __name__ == '__main__':
+    unittest.main()

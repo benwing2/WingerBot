@@ -507,17 +507,27 @@ class Pool:
             raise StopRun("Concurrent run stopped; inspect journal")
 
 
-@contextmanager
-def editing(args, site, report):
-    import pywikibot
-    from pywikibot.comms import http
+def validate_arguments(args):
+    """Don't silently ignore journal/preload options on the legacy path."""
+    jobs = getattr(args, "jobs", None)
     if getattr(args, "reviewed_uncertain", False) and not getattr(args, "resume_edits", False):
         raise ValueError("--reviewed-uncertain requires --resume-edits")
     if getattr(args, "resume_edits", False) and not getattr(args, "edit_journal", None):
         raise ValueError("--resume-edits requires --edit-journal")
-    if getattr(args, "edit_journal", None) and (args.jobs is None or not args.save):
+    if getattr(args, "edit_journal", None) and (jobs is None or not args.save):
         raise ValueError("--edit-journal requires --jobs and --save")
-    if args.jobs is None:
+    if getattr(args, "edit_preload", None) and (jobs is None or getattr(args, "preload", None)):
+        raise ValueError("--edit-preload requires --jobs and cannot be combined with --preload")
+    if getattr(args, "trace_concurrent", False) and jobs is None:
+        raise ValueError("--trace-concurrent requires --jobs")
+
+
+@contextmanager
+def editing(args, site, report):
+    import pywikibot
+    from pywikibot.comms import http
+    validate_arguments(args)
+    if getattr(args, "jobs", None) is None:
         yield None
         return
     if pywikibot.__version__ != '11.10.0':
