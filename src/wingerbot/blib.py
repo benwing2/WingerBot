@@ -686,6 +686,19 @@ def concurrent_do_edit(args, index, title, process, preloaded=None):
     try:
         with concurrent_edit.timed("save"):
             page.save(summary=comment, asynchronous=False, apply_cosmetic_changes=False, assertuser=site.username(), **{"assert": "user"}, **protection)
+    except concurrent_edit.AmbiguousEdit as exc:
+        p.errandmsg(f"WARNING: Ambiguous save: {exc}; checking live state without replay")
+        def fetch_live():
+            fresh = Page(site, title)
+            try:
+                live_text = fresh.get(get_redirect=True)
+            except pywikibot.exceptions.NoPageError:
+                return None, ""
+            return fresh.latest_revision_id, live_text
+        with concurrent_edit.timed("reconcile"):
+            status = concurrent_edit.reconcile_edit(fetch_live, new, revision if exists else None, text)
+        p.errandmsg(f"Save reconciliation: {status}")
+        return status
     except pywikibot.exceptions.EditConflictError as exc:
         p.errandmsg("WARNING: Edit conflict, not retrying: %s" % exc)
         return "conflict"
@@ -1840,8 +1853,12 @@ def _do_pagefile_cats_refs(
                         edit_pool.collect()
                 pages = [(index, Page(site, title)) for index, title in batch]
                 # Fully consume continuation before handing page objects to workers.
+                if edit_pool is not None:
+                    edit_pool.trace(f"Preload start: {len(pages)} pages")
                 loaded = {page.title(): page for page in site.preloadpages(
                     (page for _, page in pages), groupsize=batch_size, templates=bool(edit_preload))}
+                if edit_pool is not None:
+                    edit_pool.trace(f"Preload end: {len(loaded)} pages")
                 for index, page in pages:
                     if page.title() not in loaded:
                         raise RuntimeError("Preload omitted page: %s" % page.title())

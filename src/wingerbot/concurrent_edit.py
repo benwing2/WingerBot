@@ -9,6 +9,7 @@ import time
 import re
 import json
 import os
+import sys
 from email.utils import parsedate_to_datetime
 from urllib.parse import urlsplit, parse_qs
 
@@ -62,7 +63,9 @@ class Metrics:
         for name, values in sorted(self.samples.items()):
             values = sorted(values)
             report(f"Timing {name}: n={len(values)}, total={sum(values):.3f}s, "
-                   f"median={statistics.median(values):.3f}s, p95={values[math.ceil(.95*len(values))-1]:.3f}s")
+                   f"min={values[0]:.3f}s, avg={statistics.mean(values):.3f}s, "
+                   f"median={statistics.median(values):.3f}s, p95={values[math.ceil(.95*len(values))-1]:.3f}s, "
+                   f"max={values[-1]:.3f}s")
 
 
 @contextmanager
@@ -85,6 +88,50 @@ class StopRun(BaseException):
     """Bypass Pywikibot's automatic retry handlers on uncertain responses."""
 
 
+class NotSent(StopRun):
+    """Cancelled before transmission."""
+
+
+class AmbiguousEdit(StopRun):
+    """An edit may have reached the server; never replay blindly."""
+
+
+class DeferredRequest(StopRun):
+    """Safe request exhausted its retries."""
+
+
+class Trace:
+    def __init__(self, enabled=False):
+        self.enabled = enabled
+        self.started = time.monotonic()
+        self.lock = threading.Lock()
+
+    def __call__(self, message):
+        if self.enabled:
+            with self.lock:
+                print(f'{time.monotonic()-self.started:9.3f} {threading.current_thread().name}: {message}',
+                      file=sys.stderr, flush=True)
+
+
+def trace(message):
+    callback = getattr(local, 'trace', None)
+    if callback:
+        callback(message)
+
+
+def reconcile_edit(fetch, intended, original_revision, original_text):
+    """Never replay an ambiguous write, even if the original revision remains."""
+    try:
+        revision, text = fetch()
+    except DeferredRequest:
+        return 'uncertain'
+    if revision is not None and text == intended:
+        return 'recovered-saved'
+    if revision != original_revision or text != original_text:
+        return 'uncertain-conflict'
+    return 'uncertain'
+
+
 class Backoff:
     """Shared cooldown; only retry explicit API rejection, never uncertain writes."""
     def __init__(self, stopped):
@@ -101,7 +148,7 @@ class Backoff:
             with self.lock:
                 delay = self.until - time.monotonic()
             if self.stopped.is_set():
-                raise StopRun('Concurrent run stopped')
+                raise NotSent('Concurrent run stopped')
             if delay <= 0:
                 return
             self.stopped.wait(delay)
@@ -131,9 +178,9 @@ class Journal:
                 for line in f:
                     record = json.loads(line)
                     last[record['title']] = record['status']
-                    if record['status'] == 'saved':
+                    if record['status'] in {'saved', 'recovered-saved'}:
                         self.saved.add(record['title'])
-            uncertain = [title for title, status in last.items() if status in {'started', 'failed-or-uncertain'}]
+            uncertain = [title for title, status in last.items() if status in {'started', 'failed-or-uncertain', 'uncertain', 'uncertain-conflict'}]
             if uncertain and not reviewed:
                 raise ValueError(f'{len(uncertain)} uncertain pages; inspect ledger and live revisions before --reviewed-uncertain')
         self.file = open(path, 'a' if resume else 'x', encoding='utf-8')
@@ -149,13 +196,15 @@ class Journal:
 
 
 class Sessions:
-    def __init__(self, original, stopped, metrics=None):
+    def __init__(self, original, stopped, metrics=None, trace_callback=None):
         self.original = original
         self.metrics = metrics
         self.stopped = stopped
         self.local = threading.local()
         self.sessions = []
         self.backoff = Backoff(stopped)
+        self.trace = trace_callback or Trace()
+        self.failures = deque()
         self.lock = threading.Lock()
 
     def __getattr__(self, name):
@@ -163,7 +212,7 @@ class Sessions:
 
     def request(self, *args, **kwargs):
         if self.stopped.is_set():
-            raise StopRun('Concurrent run stopped; request not sent')
+            raise NotSent('Concurrent run stopped; request not sent')
         session = getattr(self.local, 'session', None)
         if session is None:
             import requests
@@ -178,13 +227,41 @@ class Sessions:
             self.local.session = session
             with self.lock:
                 self.sessions.append(session)
+        import requests
         try:
             operation = api_operation(args, kwargs)
+            action = operation.split(",", 1)[0]
             for attempt in range(5):
                 self.backoff.wait()
                 started = time.monotonic()
                 try:
+                    self.trace(f'HTTP start {operation}')
                     response = session.request(*args, **kwargs)
+                    self.trace(f'HTTP end {operation}: {response.status_code}')
+                except requests.exceptions.RequestException as exc:
+                    kind = type(exc).__name__
+                    self.trace(f'HTTP failure {operation}: {kind}')
+                    # Count transport failures across all workers, including retries.
+                    with self.lock:
+                        now = time.monotonic()
+                        while self.failures and now - self.failures[0] > 180:
+                            self.failures.popleft()
+                        self.failures.append(now)
+                        trip = len(self.failures) >= 4
+                    safe = isinstance(exc, requests.exceptions.ConnectTimeout) or (
+                        action == 'action=query' and isinstance(exc, (
+                            requests.exceptions.Timeout, requests.exceptions.ConnectionError)))
+                    if trip:
+                        raise StopRun(f'Network circuit breaker: {kind}; inspect in-flight edits') from exc
+                    if safe and attempt < 2:
+                        self.backoff.defer(5 * 2 ** attempt)
+                        continue
+                    if safe:
+                        raise DeferredRequest(f'{operation}: {kind}; retries exhausted') from exc
+                    if action == 'action=edit':
+                        self.backoff.defer(10)
+                        raise AmbiguousEdit(f'{operation}: {kind}') from exc
+                    raise StopRun(f'{operation}: {kind}') from exc
                 finally:
                     if self.metrics is not None:
                         duration = time.monotonic()-started
@@ -211,9 +288,13 @@ class Sessions:
                 if code and code != 'editconflict':
                     raise StopRun(f'API error {code}; stop and inspect')
                 return response
-        except BaseException:
-            self.stopped.set()
+        except (AmbiguousEdit, DeferredRequest):
             raise
+        except BaseException as exc:
+            self.stopped.set()
+            if isinstance(exc, (StopRun, KeyboardInterrupt, SystemExit)):
+                raise
+            raise StopRun(f'HTTP wrapper failure: {type(exc).__name__}') from exc
 
     def close_workers(self):
         for session in self.sessions:
@@ -221,8 +302,9 @@ class Sessions:
 
 
 class Pool:
-    def __init__(self, workers, stopped, report, metrics=None, journal=None):
+    def __init__(self, workers, stopped, report, metrics=None, journal=None, trace_callback=None):
         self.journal = journal
+        self.trace = trace_callback or Trace()
         self.metrics = metrics
         self.executor = ThreadPoolExecutor(max_workers=workers)
         self.pending = deque()
@@ -243,21 +325,44 @@ class Pool:
         if len(self.pending) >= self.limit:
             self.collect()
         if self.stopped.is_set():
-            raise StopRun('Concurrent run stopped')
+            while self.pending:
+                self.collect()
+            raise NotSent('Concurrent run stopped')
         self.pending.append((title, self.executor.submit(self.run, fn, title)))
 
     def run(self, fn, title):
         local.out, local.err = StringIO(), StringIO()
         local.metrics = self.metrics
+        local.trace = self.trace
         try:
             if self.stopped.is_set():
                 return 'cancelled', '', '', None
             if self.journal:
                 self.journal.record(title, "started")
+            self.trace(f"Page start {title}")
             return_value = fn()
+            self.trace(f"Page end {title}: {return_value}")
             if self.journal:
                 self.journal.record(title, return_value)
             error = None
+        except DeferredRequest as exc:
+            return_value, error = 'deferred', None
+            local.err.write(f'DEFERRED {title}: {exc}\n')
+            if self.journal:
+                try:
+                    self.journal.record(title, return_value)
+                except Exception:
+                    self.stopped.set()
+                    raise
+        except NotSent:
+            return_value, error = 'cancelled', None
+            # A cancellation can occur during reconciliation of an earlier write.
+            if self.journal:
+                try:
+                    self.journal.record(title, 'failed-or-uncertain')
+                except Exception:
+                    self.stopped.set()
+                    raise
         except BaseException as exc:
             self.stopped.set()
             return_value, error = 'failed', exc
@@ -268,7 +373,7 @@ class Pool:
                     error = journal_error
         finally:
             out, err = local.out.getvalue(), local.err.getvalue()
-            del local.out, local.err, local.metrics
+            del local.out, local.err, local.metrics, local.trace
         return return_value, out, err, error
 
     def collect(self):
@@ -302,6 +407,8 @@ class Pool:
             self.metrics.report(self.report)
         if first_error and not abort:
             raise first_error
+        if self.stopped.is_set() and not abort:
+            raise StopRun("Concurrent run stopped; inspect journal")
 
 
 @contextmanager
@@ -327,9 +434,10 @@ def editing(args, site, report):
     original = http.session
     stopped = threading.Event()
     metrics = Metrics()
-    sessions = Sessions(original, stopped, metrics)
+    tracer = Trace(getattr(args, "trace_concurrent", False))
+    sessions = Sessions(original, stopped, metrics, tracer)
     journal = Journal(args.edit_journal, args.resume_edits, args.reviewed_uncertain) if args.edit_journal else None
-    pool = Pool(args.jobs, stopped, report, metrics, journal)
+    pool = Pool(args.jobs, stopped, report, metrics, journal, tracer)
     http.session = sessions
     try:
         try:
@@ -347,6 +455,7 @@ def editing(args, site, report):
 
 
 def add_arguments(parser):
+    parser.add_argument('--trace-concurrent', action='store_true', help='Immediate timestamped worker and HTTP diagnostics')
     parser.add_argument('--jobs', type=int, choices=range(1, 4), default=None,
                         help='Concurrent page workers (experimental; omit for legacy path)')
     parser.add_argument('--edit-journal', help='New JSONL edit ledger (must not exist unless resuming)')

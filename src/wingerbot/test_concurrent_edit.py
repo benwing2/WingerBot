@@ -4,6 +4,20 @@ from concurrent_edit import Pool, StopRun, Sessions, api_operation, Metrics, Jou
 
 
 class Tests(unittest.TestCase):
+    def test_metrics_summary(self):
+        metrics = Metrics()
+        for value in (1, 2, 3, 40):
+            metrics.add('save', value)
+        metrics.add('single', 0.125)
+        lines = []
+        metrics.report(lines.append)
+        self.assertEqual(lines, [
+            'Timing save: n=4, total=46.000s, min=1.000s, avg=11.500s, '
+            'median=2.500s, p95=40.000s, max=40.000s',
+            'Timing single: n=1, total=0.125s, min=0.125s, avg=0.125s, '
+            'median=0.125s, p95=0.125s, max=0.125s',
+        ])
+
     def test_api_operations(self):
         url = 'https://example.org/w/api.php'
         self.assertEqual(api_operation(('GET', url + '?action=query&prop=revisions%7Cinfo&titles=Secret'), {}),
@@ -28,7 +42,7 @@ class Tests(unittest.TestCase):
         self.assertEqual(len(metrics.samples['HTTP request']), 1)
         self.assertEqual(metrics.samples['HTTP request'], metrics.samples['HTTP API action=edit'])
         session.request.side_effect = OSError('network failure')
-        with self.assertRaises(OSError):
+        with self.assertRaises(StopRun):
             sessions.request('GET', 'https://example.org/w/api.php?action=query&prop=info')
         self.assertEqual(len(metrics.samples['HTTP request']), 2)
         self.assertEqual(len(metrics.samples['HTTP API action=query, prop=info']), 1)
@@ -63,6 +77,54 @@ class Tests(unittest.TestCase):
         with self.assertRaises(StopRun):
             sessions.request('POST', 'https://example.org/api.php', data='action=edit')
         self.assertEqual(session.request.call_count, 1)
+
+    def test_transport_recovery(self):
+        from unittest.mock import Mock
+        from requests.exceptions import ConnectTimeout, ReadTimeout
+        from concurrent_edit import AmbiguousEdit
+        for error, action, retries in [(ConnectTimeout, 'edit', True),
+                                       (ReadTimeout, 'query', True),
+                                       (ReadTimeout, 'edit', False)]:
+            sessions = Sessions(None, threading.Event())
+            sessions.backoff = Mock()
+            session = Mock()
+            sessions.local.session = session
+            ok = Mock(status_code=200, headers={})
+            ok.json.return_value = {}
+            session.request.side_effect = [error('timeout'), ok]
+            if retries:
+                self.assertIs(sessions.request('POST', 'https://example.org/api.php', data='action='+action), ok)
+                self.assertEqual(session.request.call_count, 2)
+            else:
+                with self.assertRaises(AmbiguousEdit):
+                    sessions.request('POST', 'https://example.org/api.php', data='action='+action)
+                self.assertEqual(session.request.call_count, 1)
+            self.assertFalse(sessions.stopped.is_set())
+
+    def test_reconcile(self):
+        from concurrent_edit import reconcile_edit, DeferredRequest
+        self.assertEqual(reconcile_edit(lambda: (2, 'new'), 'new', 1, 'old'), 'recovered-saved')
+        self.assertEqual(reconcile_edit(lambda: (1, 'old'), 'new', 1, 'old'), 'uncertain')
+        self.assertEqual(reconcile_edit(lambda: (2, 'other'), 'new', 1, 'old'), 'uncertain-conflict')
+        def fail():
+            raise DeferredRequest('timeout')
+        self.assertEqual(reconcile_edit(fail, 'new', 1, 'old'), 'uncertain')
+
+    def test_circuit_breaker(self):
+        from unittest.mock import Mock
+        from requests.exceptions import ConnectTimeout
+        from concurrent_edit import DeferredRequest
+        sessions = Sessions(None, threading.Event())
+        sessions.backoff = Mock()
+        session = Mock()
+        sessions.local.session = session
+        session.request.side_effect = ConnectTimeout('timeout')
+        with self.assertRaises(DeferredRequest):
+            sessions.request('POST', 'https://example.org/api.php', data='action=edit')
+        self.assertEqual(session.request.call_count, 3)
+        with self.assertRaisesRegex(StopRun, 'circuit breaker'):
+            sessions.request('POST', 'https://example.org/api.php', data='action=edit')
+        self.assertTrue(sessions.stopped.is_set())
 
     def test_journal_resume(self):
         from tempfile import TemporaryDirectory
