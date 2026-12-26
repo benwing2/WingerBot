@@ -1,5 +1,5 @@
 """Opt-in, fail-stop concurrent editing for Pywikibot 11.10.0."""
-from concurrent.futures import ThreadPoolExecutor
+from concurrent.futures import FIRST_COMPLETED, ThreadPoolExecutor, wait
 from collections import deque, Counter, defaultdict
 from contextlib import contextmanager
 from copy import copy
@@ -196,7 +196,7 @@ class Journal:
 
 
 class Sessions:
-    def __init__(self, original, stopped, metrics=None, trace_callback=None):
+    def __init__(self, original, stopped, metrics=None, trace_callback=None, max_requests=1):
         self.original = original
         self.metrics = metrics
         self.stopped = stopped
@@ -206,9 +206,35 @@ class Sessions:
         self.trace = trace_callback or Trace()
         self.failures = deque()
         self.lock = threading.Lock()
+        self.slots = threading.BoundedSemaphore(max_requests)
 
     def __getattr__(self, name):
         return getattr(self.original, name)
+
+    @contextmanager
+    def request_slot(self):
+        """Share the HTTP limit across producers and workers, including retries."""
+        self.backoff.wait()
+        started = time.monotonic()
+        while not self.slots.acquire(timeout=0.1):
+            if self.stopped.is_set():
+                raise NotSent('Concurrent run stopped; request not sent')
+        try:
+            if self.metrics is not None:
+                self.metrics.add('HTTP slot wait', time.monotonic() - started)
+            # A different request may have started a cooldown while we queued.
+            self.backoff.wait()
+            if self.stopped.is_set():
+                raise NotSent('Concurrent run stopped; request not sent')
+            yield
+        except (AmbiguousEdit, DeferredRequest):
+            raise
+        except BaseException:
+            # Publish fatal failures before releasing capacity to another request.
+            self.stopped.set()
+            raise
+        finally:
+            self.slots.release()
 
     def request(self, *args, **kwargs):
         if self.stopped.is_set():
@@ -232,62 +258,62 @@ class Sessions:
             operation = api_operation(args, kwargs)
             action = operation.split(",", 1)[0]
             for attempt in range(5):
-                self.backoff.wait()
-                started = time.monotonic()
-                try:
-                    self.trace(f'HTTP start {operation}')
-                    response = session.request(*args, **kwargs)
-                    self.trace(f'HTTP end {operation}: {response.status_code}')
-                except requests.exceptions.RequestException as exc:
-                    kind = type(exc).__name__
-                    self.trace(f'HTTP failure {operation}: {kind}')
-                    # Count transport failures across all workers, including retries.
-                    with self.lock:
-                        now = time.monotonic()
-                        while self.failures and now - self.failures[0] > 180:
-                            self.failures.popleft()
-                        self.failures.append(now)
-                        trip = len(self.failures) >= 4
-                    safe = isinstance(exc, requests.exceptions.ConnectTimeout) or (
-                        action == 'action=query' and isinstance(exc, (
-                            requests.exceptions.Timeout, requests.exceptions.ConnectionError)))
-                    if trip:
-                        raise StopRun(f'Network circuit breaker: {kind}; inspect in-flight edits') from exc
-                    if safe and attempt < 2:
-                        self.backoff.defer(5 * 2 ** attempt)
+                with self.request_slot():
+                    started = time.monotonic()
+                    try:
+                        self.trace(f'HTTP start {operation}')
+                        response = session.request(*args, **kwargs)
+                        self.trace(f'HTTP end {operation}: {response.status_code}')
+                    except requests.exceptions.RequestException as exc:
+                        kind = type(exc).__name__
+                        self.trace(f'HTTP failure {operation}: {kind}')
+                        # Count transport failures across all workers, including retries.
+                        with self.lock:
+                            now = time.monotonic()
+                            while self.failures and now - self.failures[0] > 180:
+                                self.failures.popleft()
+                            self.failures.append(now)
+                            trip = len(self.failures) >= 4
+                        safe = isinstance(exc, requests.exceptions.ConnectTimeout) or (
+                            action in {'action=query', 'action=paraminfo'} and isinstance(exc, (
+                                requests.exceptions.Timeout, requests.exceptions.ConnectionError)))
+                        if trip:
+                            raise StopRun(f'Network circuit breaker: {kind}; inspect in-flight edits') from exc
+                        if safe and attempt < 2:
+                            self.backoff.defer(5 * 2 ** attempt)
+                            continue
+                        if safe:
+                            raise DeferredRequest(f'{operation}: {kind}; retries exhausted') from exc
+                        if action == 'action=edit':
+                            self.backoff.defer(10)
+                            raise AmbiguousEdit(f'{operation}: {kind}') from exc
+                        raise StopRun(f'{operation}: {kind}') from exc
+                    finally:
+                        if self.metrics is not None:
+                            duration = time.monotonic()-started
+                            self.metrics.add("HTTP request", duration)
+                            self.metrics.add(f"HTTP API {operation}", duration)
+                    try:
+                        data = response.json()
+                    except ValueError:
+                        raise StopRun('Non-JSON API response; edit outcome may be uncertain')
+                    if not isinstance(data, dict):
+                        raise StopRun('Unexpected API response')
+                    code = data.get('error', {}).get('code', '')
+                    header = response.headers.get('Retry-After')
+                    # Explicit MediaWiki rejection, with no edit result: safe to replay.
+                    if (code in {'maxlag', 'ratelimited'} and 'edit' not in data
+                            and response.status_code in {200, 429, 503} and attempt < 4):
+                        delay = retry_delay(header, attempt)
+                        self.backoff.defer(delay)
+                        if self.metrics is not None:
+                            self.metrics.add('backoff requested', delay)
                         continue
-                    if safe:
-                        raise DeferredRequest(f'{operation}: {kind}; retries exhausted') from exc
-                    if action == 'action=edit':
-                        self.backoff.defer(10)
-                        raise AmbiguousEdit(f'{operation}: {kind}') from exc
-                    raise StopRun(f'{operation}: {kind}') from exc
-                finally:
-                    if self.metrics is not None:
-                        duration = time.monotonic()-started
-                        self.metrics.add("HTTP request", duration)
-                        self.metrics.add(f"HTTP API {operation}", duration)
-                try:
-                    data = response.json()
-                except ValueError:
-                    raise StopRun('Non-JSON API response; edit outcome may be uncertain')
-                if not isinstance(data, dict):
-                    raise StopRun('Unexpected API response')
-                code = data.get('error', {}).get('code', '')
-                header = response.headers.get('Retry-After')
-                # Explicit MediaWiki rejection, with no edit result: safe to replay.
-                if (code in {'maxlag', 'ratelimited'} and 'edit' not in data
-                        and response.status_code in {200, 429, 503} and attempt < 4):
-                    delay = retry_delay(header, attempt)
-                    self.backoff.defer(delay)
-                    if self.metrics is not None:
-                        self.metrics.add('backoff requested', delay)
-                    continue
-                if response.status_code >= 400 or header:
-                    raise StopRun(f'HTTP {response.status_code} or Retry-After; stop and inspect')
-                if code and code != 'editconflict':
-                    raise StopRun(f'API error {code}; stop and inspect')
-                return response
+                    if response.status_code >= 400 or header:
+                        raise StopRun(f'HTTP {response.status_code} or Retry-After; stop and inspect')
+                    if code and code != 'editconflict':
+                        raise StopRun(f'API error {code}; stop and inspect')
+                    return response
         except (AmbiguousEdit, DeferredRequest):
             raise
         except BaseException as exc:
@@ -301,13 +327,28 @@ class Sessions:
             session.close()
 
 
+def warmup_paraminfo(site, save):
+    """Load the modules used by the push scripts on the producer thread.
+
+    Pywikibot 11.10.0's Request._use_get() consults this shared cache even
+    when the actual edit is POSTed. Other query modules may still be loaded
+    lazily by scripts that do more than the two supported push workflows.
+    """
+    modules = {'query+info', 'query+revisions', 'query+templates',
+               'query+categoryinfo', 'query+imageinfo'}
+    if save:
+        modules.add('edit')
+    site._paraminfo.fetch(modules)
+
+
 class Pool:
     def __init__(self, workers, stopped, report, metrics=None, journal=None, trace_callback=None):
         self.journal = journal
         self.trace = trace_callback or Trace()
         self.metrics = metrics
         self.executor = ThreadPoolExecutor(max_workers=workers)
-        self.pending = deque()
+        self.pending = {}  # Future -> title; only the producer mutates this.
+        self.workers = workers
         self.limit = workers * 2
         self.stopped = stopped
         self.report = report
@@ -315,22 +356,43 @@ class Pool:
         self.counts = Counter()
         self.started = time.monotonic()
 
+    def check_running(self):
+        if self.stopped.is_set():
+            raise NotSent('Concurrent run stopped')
+
+    @contextmanager
+    def preloading(self, count):
+        # Reap finished work but do not drain outstanding edits. The HTTP gate
+        # bounds requests while the producer retrieves the next batch.
+        self.collect(block=False)
+        self.check_running()
+        self.trace(f'Preload start: {count} pages')
+        started = time.monotonic()
+        try:
+            yield
+        finally:
+            if self.metrics is not None:
+                self.metrics.add('preload batch', time.monotonic() - started)
+        self.trace(f'Preload end: {count} pages')
+
     def submit(self, title, fn):
+        self.collect(block=False)
+        self.check_running()
         if title in self.seen:
             raise ValueError(f'Duplicate page in concurrent run: {title}')
         self.seen.add(title)
         if self.journal and title in self.journal.saved:
             self.counts["resumed-saved"] += 1
             return
-        if len(self.pending) >= self.limit:
+        while len(self.pending) >= self.limit:
             self.collect()
-        if self.stopped.is_set():
-            while self.pending:
-                self.collect()
-            raise NotSent('Concurrent run stopped')
-        self.pending.append((title, self.executor.submit(self.run, fn, title)))
+            self.check_running()
+        self.pending[self.executor.submit(self.run, fn, title, time.monotonic())] = title
 
-    def run(self, fn, title):
+    def run(self, fn, title, queued):
+        started = time.monotonic()
+        if self.metrics is not None:
+            self.metrics.add('page queue', started - queued)
         local.out, local.err = StringIO(), StringIO()
         local.metrics = self.metrics
         local.trace = self.trace
@@ -374,37 +436,71 @@ class Pool:
         finally:
             out, err = local.out.getvalue(), local.err.getvalue()
             del local.out, local.err, local.metrics, local.trace
+            if self.metrics is not None:
+                self.metrics.add('page worker', time.monotonic() - started)
         return return_value, out, err, error
 
-    def collect(self):
-        import sys
-        title, future = self.pending[0]
-        self.pending.popleft()
-        status, out, err, error = future.result()
-        sys.stdout.write(out)
-        sys.stderr.write(err)
-        self.counts[status] += 1
-        if error:
-            self.report(f'FAILED {title}: {error}; verify live state before retrying')
-            raise error
-
-    def finish(self, abort=False):
-        if abort:
-            self.stopped.set()
-        self.executor.shutdown(wait=True, cancel_futures=abort)
+    def collect(self, block=True):
+        """Emit finished page blocks, without waiting for the oldest page."""
+        done = [future for future in self.pending if future.done()]
+        if not done and block and self.pending:
+            # Check .done() above first, including cancelled futures; shutdown
+            # can cancel queued futures without notifying concurrent.futures.wait.
+            completed, _ = wait(self.pending, return_when=FIRST_COMPLETED)
+            done = [future for future in self.pending if future in completed]
         first_error = None
-        while self.pending:
-            if self.pending[0][1].cancelled():
-                self.pending.popleft()
+        for future in done:
+            title = self.pending.pop(future)
+            if future.cancelled():
                 self.counts['cancelled'] += 1
                 continue
+            try:
+                status, out, err, error = future.result()
+            except BaseException as exc:
+                # For example, a journal write itself failed in Pool.run.
+                status, out, err, error = 'failed', '', '', exc
+            sys.stdout.write(out)
+            sys.stderr.write(err)
+            self.counts[status] += 1
+            if error:
+                self.stopped.set()
+                self.report(f'FAILED {title}: {error}; verify live state before retrying')
+                first_error = first_error or error
+        if done:
+            sys.stdout.flush()
+            sys.stderr.flush()
+        if first_error:
+            raise first_error
+
+    def finish(self, abort=False):
+        first_error = None
+        if abort:
+            self.stopped.set()
+        else:
+            # Keep reporting completed pages even in the final batch.
+            while self.pending and not self.stopped.is_set():
+                try:
+                    self.collect()
+                except BaseException as exc:
+                    first_error = exc
+                    self.stopped.set()
+        self.executor.shutdown(wait=True, cancel_futures=abort or self.stopped.is_set())
+        while self.pending:
             try:
                 self.collect()
             except BaseException as exc:
                 first_error = first_error or exc
-        self.report(f'Concurrent results: {dict(self.counts)}; {time.monotonic()-self.started:.2f}s')
+        elapsed = time.monotonic() - self.started
+        self.report(f'Concurrent results: {dict(self.counts)}; {elapsed:.2f}s')
         if self.metrics is not None:
             self.metrics.report(self.report)
+            if elapsed:
+                busy = sum(self.metrics.samples.get('page worker', ()))
+                http = sum(self.metrics.samples.get('HTTP request', ()))
+                capacity = self.workers * elapsed
+                self.report(f'Worker utilization: {100 * busy / capacity:.1f}%; '
+                            f'HTTP request utilization: {100 * http / capacity:.1f}% '
+                            f'({self.workers} slots)')
         if first_error and not abort:
             raise first_error
         if self.stopped.is_set() and not abort:
@@ -435,12 +531,19 @@ def editing(args, site, report):
     stopped = threading.Event()
     metrics = Metrics()
     tracer = Trace(getattr(args, "trace_concurrent", False))
-    sessions = Sessions(original, stopped, metrics, tracer)
+    sessions = Sessions(original, stopped, metrics, tracer, max_requests=args.jobs)
     journal = Journal(args.edit_journal, args.resume_edits, args.reviewed_uncertain) if args.edit_journal else None
     pool = Pool(args.jobs, stopped, report, metrics, journal, tracer)
     http.session = sessions
     try:
         try:
+            tracer('Paraminfo warmup start')
+            started = time.monotonic()
+            try:
+                warmup_paraminfo(site, args.save)
+            finally:
+                metrics.add('paraminfo warmup', time.monotonic() - started)
+            tracer('Paraminfo warmup end')
             yield pool
         except BaseException:
             pool.finish(abort=True)

@@ -228,8 +228,12 @@ just because they use the common argument parser.
 
 The new path is currently restricted to Pywikibot 11.10.0 and an existing cookie-based
 login (not OAuth). Log in normally before using it. It uses separate HTTP sessions for
-workers, a bounded queue, and rejects duplicate submitted page titles. It checks bot-exclusion
-templates before saving and supplies base revision ID and timestamp, authenticated-user
+workers and the producer, a bounded queue (at most twice `--jobs` outstanding page tasks),
+and rejects duplicate submitted page titles. Completed page tasks free queue capacity
+regardless of submission order. All instrumented HTTP requests, including preloads and
+retries, share the same `--jobs` concurrency limit; preloads do not add another HTTP slot.
+Common API parameter metadata is warmed up on the producer before page tasks start.
+It checks bot-exclusion templates before saving and supplies base revision ID and timestamp, authenticated-user
 assertions and page-existence protections to the edit API. Edit conflicts are reported rather
 than blindly retried. These safeguards do not make incorrect offline transformations safe.
 Dry runs do not save or perform the save-time bot-exclusion check.
@@ -248,9 +252,14 @@ parallel to bypass the worker limit.
 `--edit-preload N` (1–50) requires explicit `--jobs` and can be used for dry runs or saves.
 It preloads revision text and template metadata together, so Pywikibot can perform its
 normal bot-exclusion checks without a separate template-enumeration request per page.
-Each batch is fully retrieved before processing and outstanding edits are drained before
-the next batch is fetched. API continuation can require additional requests. The revision
-used for conflict protection is the revision associated with the preloaded text.
+Each batch (including API continuation) is fully retrieved before any of its pages are
+handed to workers. The next batch can be fetched while outstanding edits from the
+previous batch are still running, subject to the shared HTTP limit. A slow edit no
+longer requires the other workers to wait for the entire batch to finish before they
+can move on to other batches. At most one new batch is loaded ahead of the bounded
+worker queue. The revision used for conflict protection is still the revision
+associated with the preloaded text; preloading earlier can increase the time between
+read and save, so conflicts remain possible and are not automatically overwritten.
 
 Supported sources are explicit live `--pages` or `--pagefile` lists and the default candidate
 list of `push_manual_changes.py`. For `push_find_regex_changes.py`, supply an explicit live
@@ -265,9 +274,12 @@ uv run src/wingerbot/push_manual_changes.py --origfile original.txt \
 
 Batch size 10 is a conservative starting point. In successful 200-edit tests with three
 workers, preloading reduced API requests from 600 to 208–220, and internal execution time
-from about 71 seconds to 55–59 seconds. Larger batches did not consistently improve total
-shell wall time. Network failures have occurred during testing; do not treat the feature
-as fully reliable for unattended editing yet.
+from about 71 seconds to 55–59 seconds before overlapped preloading was implemented.
+Larger batches did not consistently improve total shell wall time. With overlapping
+batches, a small batch can still keep workers busy even when a particular page is very
+slow, though larger batches may reduce the number of query requests. Network failures
+have occurred during testing; do not treat the feature as fully reliable for unattended
+editing yet.
 
 ## Edit journals and resuming interrupted runs
 
@@ -289,15 +301,16 @@ Records contain a page title and status, e.g.:
 ```
 
 Other possible statuses include `unchanged-or-skipped`, `skipped`, `bot-excluded`,
-`conflict` and `failed-or-uncertain`. Cancelled or unsubmitted pages may have no record.
+`conflict`, `deferred`, `recovered-saved`, `uncertain`, `uncertain-conflict` and
+`failed-or-uncertain`. Cancelled or unsubmitted pages may have no record.
 The final summary also counts failures, cancellations and previously saved pages.
 
-Resume by repeating the same command with `--resume-edits`. Confirmed saves in the ledger
+Resume by repeating the same command with `--resume-edits`. Confirmed saves and recovered matching text in the ledger
 are skipped; other selected pages are revalidated against live text. Keep the same wiki,
 account, original/replacement files, transformation and selection arguments: the ledger
 stores titles and statuses, not fingerprints of inputs or the target wiki.
 
-If a page's last record is `started` or `failed-or-uncertain`, resumption is blocked until
+If a page's last record is `started`, `failed-or-uncertain`, `uncertain` or `uncertain-conflict`, resumption is blocked until
 you inspect its live revision/history. After reviewing all such pages, add
 `--reviewed-uncertain` together with `--resume-edits` to permit revalidation. This flag is
 not proof that an edit failed and does not override normal revision checks. Do not reuse
@@ -306,23 +319,30 @@ one journal for unrelated runs or share it between simultaneous processes.
 To list the latest recorded non-success status per page using `jq`:
 
 ```sh
-jq -s 'group_by(.title) | map(last) | .[] | select(.status != "saved")' edits.jsonl
+jq -s 'group_by(.title) | map(last) | .[] | select(.status != "saved" and .status != "recovered-saved")' edits.jsonl
 ```
 
 ## Backoff, failures and timeouts
 
 Workers share a cooldown when MediaWiki explicitly rejects a request with `maxlag` or
 `ratelimited` (and no edit result). Up to four retries use minimum delays of 5, 10, 20 and
-40 seconds, respecting a longer valid `Retry-After` up to 300 seconds. Other unexpected
-API/HTTP responses and network failures stop the run; already in-flight edits can finish.
+40 seconds, respecting a longer valid `Retry-After` up to 300 seconds.
+Connection timeouts and query or paraminfo transport timeouts/connection errors can be retried twice
+with shared delays of 5 and 10 seconds. Four transport failures in a rolling 180-second
+window stop the run, including failures during retries. Unexpected API/HTTP responses
+still stop the run. Already in-flight edits can finish.
 
-The current implementation does not automatically reconcile ambiguous saves. In particular,
-a read timeout can occur after MediaWiki commits an edit. Pywikibot may attempt its own
-retry after a network exception, but the stopped session wrapper rejects further requests.
-The resulting `Concurrent run stopped; request not sent` message can obscure the original
-failure and does not establish that the preceding edit was never sent. Inspect earlier
-errors and live page history before resuming. Safe connection-timeout retries, automatic
-reconciliation and more precise failure statuses are not yet implemented.
+An ambiguous edit transport failure triggers a shared 10-second cooldown followed by
+retrieval of a fresh page object. If its text matches the intended replacement, the page
+is marked `recovered-saved` (this confirms the desired state, not authorship). If the
+original revision and text remain, the page is marked `uncertain`; if the live revision
+or text differs, it is marked `uncertain-conflict`. Neither case automatically replays
+the edit. A failed reconciliation query can also leave an uncertain result. Isolated
+uncertain pages are deferred while other pages continue. Exhausted safe retries on a
+worker produce `deferred`; exhausted preload retries stop the run. A circuit breaker
+or other fatal error can leave in-flight edits uncertain. Inspect the journal and live
+history before resuming. Cancellation during an active page is conservatively recorded
+as `failed-or-uncertain` because an earlier write might have been sent.
 
 For slow pages, consider setting the following in `~/.pywikibot/user-config.py`:
 
@@ -340,23 +360,45 @@ requirement for concurrent editing.
 ## Timing and diagnostics
 
 Concurrent runs print result counts and elapsed time, followed by timing summaries with
-sample count (`n`), cumulative duration (`total`), median and 95th percentile (`p95`).
+sample count (`n`), cumulative duration (`total`), minimum (`min`), arithmetic mean (`avg`),
+median, 95th percentile (`p95`, nearest rank), and maximum (`max`).
 
 | Timing | Meaning |
 | --- | --- |
 | `HTTP request` | All instrumented HTTP attempts, including failed attempts |
 | `HTTP API action=...` | Same attempts grouped by API operation and selected property names |
+| `HTTP slot wait` | Time waiting to acquire the shared HTTP semaphore (excludes cooldown waits) |
+| `paraminfo warmup` | Time to warm the common Pywikibot API parameter metadata |
+| `preload batch` | Time to retrieve and validate each editing batch, including HTTP slot waits and continuation |
+| `page queue` | Time from submission until a worker starts the task (started tasks only) |
+| `page worker` | Time a worker spends in the task, including journal, read, process, save and any reconciliation |
 | `read` | Retrieval of page text by the worker (usually cached when preloading) |
 | `process` | Local callback and processing of its result |
 | `prepare-save` | Bot-exclusion check and assignment of replacement text |
 | `save` | Synchronous save call, including its overhead |
+| `reconcile` | Fresh live-state check following an ambiguous edit |
 | `backoff requested` | Requested cooldown durations, not actual worker wait time |
 
 HTTP operation labels omit titles, page text, credentials and tokens. The aggregate HTTP
 line overlaps the operation-specific lines; do not add them together. Worker timings overlap
 one another, so cumulative durations can exceed elapsed wall time. Initialization and cleanup
-can add time outside the reported concurrent interval. Page output is buffered and emitted
-in submission order, so a slow early page can delay visible messages from other workers.
+can add time outside the reported concurrent interval. Worker utilization is cumulative
+page-worker time divided by elapsed time times the number of workers. HTTP request
+utilization uses cumulative HTTP attempt time and the same denominator (including producer
+requests); it measures time spent in requests, not time spent holding slots during
+cooldowns or waiting for Pywikibot's throttle. A long tail at the end of a run can lower
+both measures.
+
+Concurrent page output is buffered per task and emitted as completed tasks are collected,
+not necessarily in input order. Multiple completed tasks may be collected together, and
+producer-side progress messages and Pywikibot's own messages can appear separately.
+Page numbers still refer to the original selection; use them rather than output position
+when reviewing logs. The legacy path and read-only `--preload` output order are unchanged.
+
+Add `--trace-concurrent` to an explicit `--jobs` run to emit immediate, timestamped
+stderr events for parameter metadata warmup, preload batches, page starts/completions and
+HTTP attempts. It helps distinguish actual stalls from delayed reporting and does
+not change queue scheduling. Trace timestamps begin after authentication warmup.
 
 Run the offline concurrent-edit tests with:
 

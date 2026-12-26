@@ -1842,27 +1842,27 @@ def _do_pagefile_cats_refs(
     elif getattr(args, "preload", None) or getattr(args, "edit_preload", None):
         # Preserve original indices and bound the amount of cached text.
         from itertools import islice
+        from contextlib import nullcontext
         edit_preload = getattr(args, "edit_preload", None)
         batch_size = edit_preload or args.preload
         def preload_items(items):
             items = iter(items)
             while batch := list(islice(items, batch_size)):
-                # Do not add a producer HTTP request on top of all worker requests.
-                if edit_pool is not None:
-                    while edit_pool.pending:
-                        edit_pool.collect()
-                pages = [(index, Page(site, title)) for index, title in batch]
-                # Fully consume continuation before handing page objects to workers.
-                if edit_pool is not None:
-                    edit_pool.trace(f"Preload start: {len(pages)} pages")
-                loaded = {page.title(): page for page in site.preloadpages(
-                    (page for _, page in pages), groupsize=batch_size, templates=bool(edit_preload))}
-                if edit_pool is not None:
-                    edit_pool.trace(f"Preload end: {len(loaded)} pages")
+                # Outstanding edits can continue while the next batch loads.
+                # Sessions shares the HTTP capacity with the producer.
+                with edit_pool.preloading(len(batch)) if edit_pool is not None else nullcontext():
+                    pages = [(index, Page(site, title)) for index, title in batch]
+                    # Fully consume continuation before handing page objects to workers.
+                    loaded = {page.title(): page for page in site.preloadpages(
+                        (page for _, page in pages), groupsize=batch_size, templates=bool(edit_preload))}
+                    for _, page in pages:
+                        if page.title() not in loaded:
+                            raise RuntimeError("Preload omitted page: %s" % page.title())
                 for index, page in pages:
-                    if page.title() not in loaded:
-                        raise RuntimeError("Preload omitted page: %s" % page.title())
                     process_pywikibot_page(index, loaded[page.title()])
+                # Keep only outstanding worker pages, not the whole previous batch,
+                # while the next batch is retrieved.
+                del pages, loaded
         if args.pages:
             preload_items(iter_items(split_arg(args.pages, canonicalize=canonicalize_pagename), start, end))
         if args.pagefile:

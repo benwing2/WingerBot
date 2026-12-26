@@ -84,6 +84,7 @@ class Tests(unittest.TestCase):
         from concurrent_edit import AmbiguousEdit
         for error, action, retries in [(ConnectTimeout, 'edit', True),
                                        (ReadTimeout, 'query', True),
+                                       (ReadTimeout, 'paraminfo', True),
                                        (ReadTimeout, 'edit', False)]:
             sessions = Sessions(None, threading.Event())
             sessions.backoff = Mock()
@@ -166,6 +167,186 @@ class Tests(unittest.TestCase):
         pool.submit('b', work)
         pool.finish()
         self.assertEqual(pool.counts['saved'], 2)
+
+    def test_slow_first_page_does_not_block_queue_or_preload(self):
+        from contextlib import redirect_stdout
+        from io import StringIO
+        from concurrent_edit import local
+        metrics = Metrics()
+        pool = Pool(2, threading.Event(), lambda _: None, metrics)
+        slow_started = threading.Event()
+        release_slow = threading.Event()
+        fast_finished = threading.Event()
+        def slow():
+            slow_started.set()
+            if not release_slow.wait(5):
+                raise AssertionError('head-of-line stall')
+            local.out.write('slow\n')
+            return 'saved'
+        def fast():
+            local.out.write('fast\n')
+            fast_finished.set()
+            return 'saved'
+        out = StringIO()
+        with redirect_stdout(out):
+            try:
+                pool.submit('slow', slow)
+                self.assertTrue(slow_started.wait(3))
+                # More pages than the bounded submission queue can hold.
+                # Sustained progress requires reaping something other than slow.
+                for i in range(8):
+                    pool.submit(f'fast-{i}', fast)
+                    self.assertLessEqual(len(pool.pending), pool.limit)
+                self.assertTrue(fast_finished.wait(3))
+                with pool.preloading(10):
+                    self.assertFalse(release_slow.is_set())
+                    self.assertNotIn('slow', out.getvalue())
+                    self.assertIn('fast', out.getvalue())
+                    pool.submit('next-batch', fast)
+                self.assertFalse(release_slow.is_set())
+            finally:
+                release_slow.set()
+                pool.finish()
+        self.assertEqual(pool.counts['saved'], 10)
+        self.assertEqual(len(metrics.samples['page worker']), 10)
+        self.assertEqual(len(metrics.samples['page queue']), 10)
+        self.assertEqual(len(metrics.samples['preload batch']), 1)
+
+    def test_shared_http_limit_includes_producer(self):
+        from concurrent.futures import ThreadPoolExecutor
+        from unittest.mock import Mock
+        jobs = 3
+        metrics = Metrics()
+        sessions = Sessions(None, threading.Event(), metrics, max_requests=jobs)
+        entered = [threading.Event() for _ in range(jobs + 1)]
+        release = [threading.Event() for _ in entered]
+        producer_attempted = threading.Event()
+        lock = threading.Lock()
+        active = peak = 0
+        def request(i):
+            nonlocal active, peak
+            with lock:
+                active += 1
+                peak = max(peak, active)
+            entered[i].set()
+            try:
+                if not release[i].wait(5):
+                    raise AssertionError('HTTP gate test stalled')
+                response = Mock(status_code=200, headers={})
+                response.json.return_value = {}
+                return response
+            finally:
+                with lock:
+                    active -= 1
+        def send(i):
+            sessions.local.session = Mock()
+            sessions.local.session.request.side_effect = lambda *a, **kw: request(i)
+            if i == jobs:
+                producer_attempted.set()
+                return sessions.request('GET', 'https://example.org/api.php?action=query')
+            return sessions.request('POST', 'https://example.org/api.php', data='action=edit')
+        with ThreadPoolExecutor(max_workers=jobs + 1) as executor:
+            try:
+                futures = [executor.submit(send, i) for i in range(jobs)]
+                for event in entered[:jobs]:
+                    self.assertTrue(event.wait(3))
+                futures.append(executor.submit(send, jobs))
+                self.assertTrue(producer_attempted.wait(3))
+                self.assertFalse(entered[jobs].wait(0.1), 'producer exceeded HTTP slot limit')
+                release[0].set()
+                self.assertTrue(entered[jobs].wait(3))
+                self.assertEqual(peak, jobs)
+            finally:
+                for event in release:
+                    event.set()
+            for future in futures:
+                future.result(timeout=3)
+        self.assertEqual(len(metrics.samples['HTTP request']), jobs + 1)
+        self.assertEqual(len(metrics.samples['HTTP slot wait']), jobs + 1)
+
+    def test_fatal_response_stops_waiting_request(self):
+        from concurrent.futures import ThreadPoolExecutor
+        from unittest.mock import Mock
+        from concurrent_edit import NotSent
+        sessions = Sessions(None, threading.Event(), max_requests=1)
+        entered = threading.Event()
+        release = threading.Event()
+        second_attempted = threading.Event()
+        second_sent = threading.Event()
+        def first():
+            entered.set()
+            if not release.wait(5):
+                raise AssertionError('HTTP gate test stalled')
+            response = Mock(status_code=503, headers={})
+            response.json.return_value = {}
+            return response
+        def send(fn, attempted=None):
+            sessions.local.session = Mock()
+            sessions.local.session.request.side_effect = lambda *a, **kw: fn()
+            if attempted:
+                attempted.set()
+            return sessions.request('POST', 'https://example.org/api.php', data='action=edit')
+        with ThreadPoolExecutor(max_workers=2) as executor:
+            try:
+                a = executor.submit(send, first)
+                self.assertTrue(entered.wait(3))
+                b = executor.submit(send, second_sent.set, second_attempted)
+                self.assertTrue(second_attempted.wait(3))
+                self.assertFalse(second_sent.wait(0.1))
+            finally:
+                release.set()
+            with self.assertRaisesRegex(StopRun, 'HTTP 503'):
+                a.result(timeout=3)
+            with self.assertRaises(NotSent):
+                b.result(timeout=3)
+        self.assertFalse(second_sent.is_set())
+
+    def test_completed_failure_not_hidden_by_slow_page(self):
+        pool = Pool(2, threading.Event(), lambda _: None)
+        started = threading.Event()
+        release = threading.Event()
+        def slow():
+            started.set()
+            if not release.wait(5):
+                raise AssertionError('failure hidden by slow first page')
+            return 'saved'
+        def fail():
+            raise StopRun('fatal later page')
+        try:
+            pool.submit('slow', slow)
+            self.assertTrue(started.wait(3))
+            pool.submit('fail', fail)
+            with self.assertRaisesRegex(StopRun, 'fatal later page'):
+                pool.collect()
+            self.assertFalse(release.is_set())
+            self.assertTrue(pool.stopped.is_set())
+        finally:
+            release.set()
+            pool.finish(abort=True)
+        self.assertEqual(pool.counts['failed'], 1)
+        self.assertEqual(pool.counts['saved'], 1)
+
+    def test_preload_not_started_after_stop(self):
+        from concurrent_edit import NotSent
+        pool = Pool(2, threading.Event(), lambda _: None)
+        pool.stopped.set()
+        try:
+            with self.assertRaises(NotSent):
+                with pool.preloading(10):
+                    self.fail('Preload started after stop')
+        finally:
+            pool.finish(abort=True)
+
+    def test_paraminfo_warmup(self):
+        from concurrent_edit import warmup_paraminfo
+        from unittest.mock import Mock
+        site = Mock()
+        warmup_paraminfo(site, True)
+        modules, = site._paraminfo.fetch.call_args.args
+        self.assertEqual(modules, {'edit', 'query+info', 'query+revisions',
+                                   'query+templates', 'query+categoryinfo', 'query+imageinfo'})
+        warmup_paraminfo(site, False)
+        self.assertNotIn('edit', site._paraminfo.fetch.call_args.args[0])
 
     def test_duplicate(self):
         pool = Pool(2, threading.Event(), lambda _: None)
