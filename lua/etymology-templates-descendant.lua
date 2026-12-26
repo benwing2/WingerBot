@@ -1,29 +1,23 @@
 local export = {}
 
 local debug_track_module = "Module:debug/track"
+local decorations_module = "Module:decorations"
 local descendants_tree_module = "Module:descendants tree"
 local etymology_style_css = "Module:etymology/style.css"
 local labels_module = "Module:labels"
 local languages_module = "Module:languages"
 local links_module = "Module:links"
-local parse_utilities_module = "Module:parse utilities"
-local pron_qualifier_module = "Module:pron qualifier"
-local qualifier_module = "Module:qualifier"
-local references_module = "Module:references"
+local parameter_utilities_module = "Module:parameter utilities"
 local scripts_module = "Module:scripts"
 local table_module = "Module:table"
+local table_module_list_to_set = "Module:table/listToSet"
 local template_styles_module = "Module:TemplateStyles"
 
 local concat = table.concat
 local insert = table.insert
-local rsplit = mw.text.split
+local list_to_set = require(table_module_list_to_set)
 
 local error_on_no_descendants = false
-
-local function split_labels_on_comma(...)
-	split_labels_on_comma = require(labels_module).split_labels_on_comma
-	return split_labels_on_comma(...)
-end
 
 local function track(page)
 	return require(debug_track_module)("descendant/" .. page)
@@ -43,10 +37,17 @@ end
 
 -- Boolean params indicating whether a descendant term (or all terms) are particular sorts of borrowings.
 local bortypes = {"inh", "bor", "lbor", "slb", "obor", "translit", "der", "clq", "pclq", "sml", "unc"}
+local bortype_set = list_to_set(bortypes)
+
 -- Aliases of clq=.
 local calque_aliases = {"cal", "calq", "calque"}
+local calque_alias_set = list_to_set(calque_aliases)
 -- Aliases of pclq=.
 local partial_calque_aliases = {"pcal", "pcalq", "pcalque"}
+local partial_calque_alias_set = list_to_set(partial_calque_aliases)
+
+local semi_learned_borrowing_aliases = {"slbor"}
+local semi_learned_borrowing_alias_set = list_to_set(semi_learned_borrowing_aliases)
 
 --- Return a function of one argument `field` (a param name), which fetches `args`[`field`].default if index == 0, else
 --- `container`[`field`].
@@ -102,24 +103,21 @@ local function get_arrow(container, args, index)
 	return arrow
 end
 
--- Return the pre-qualifier text for the `index`th term, or the overall pre-qualifier text if index == 0.
-local function get_pre_qualifiers_labels(container, args, index)
+-- Return the pre-decoration text for the `index`th term, or the overall pre-decoration text if index == 0.
+local function get_pre_decorations(container, args, index)
 	if index > 0 then
-		-- per term labels and qualifiers are handled at the subitem level, by full_link().
+		-- per term decorations are handled at the subitem level, by full_link().
 		return nil, nil
 	end
 	local val = get_val(container, args, index)
 	return val("l"), val("q")
 end
 
--- Return the post-qualifier text for the `index`th term, or the overall post-qualifier text if index == 0.
-local function get_post_qualifiers_labels(container, args, index, lang)
+-- Return the post-decoration text for the `index`th term, or the overall post-decoration text if index == 0.
+local function get_post_decorations(container, args, index, lang)
 	local val = get_val(container, args, index)
 	local boolean_labels = {}
 
-	if val("inh") then
-		insert(boolean_labels, "inherited")
-	end
 	if val("lbor") then
 		insert(boolean_labels, "learned")
 	end
@@ -139,20 +137,21 @@ local function get_post_qualifiers_labels(container, args, index, lang)
 		insert(boolean_labels, "semantic loan")
 	end
 	if index > 0 then
-		-- per term labels, qualifiers and references are handled at the subitem level, by full_link().
+		-- per term decorations are handled at the subitem level, by full_link().
 		return boolean_labels
 	else
-		local quals, refs, dash_labels
+		local quals, dash_labels
 		quals = val("qq")
 		if val("ll") then
-			-- Convert a raw l=/ll= param (or nil) to a list of label info objects of the format described in
-			-- get_label_info() in [[Module:labels]] and then format them into strings. Unrecognized labels will end up
-			-- with an unchanged display form.
-			local labels = require(labels_module).split_and_process_raw_labels {
-				labels = val("ll"), lang = lang, nocat = true}
-			labels = require(labels_module).format_processed_labels {
-				labels = labels, lang = lang
-			}
+           local labels = require(labels_module).show_labels {
+                lang = lang,
+                labels = val("ll"),
+                nocat = true,
+                open = false,
+                close = false,
+                no_track_already_seen = true,
+                ok_to_destructively_modify = true, -- doesn't apply to `labels`
+            }
 			if labels ~= "" then
 				dash_labels = " &mdash; " .. labels
 			end
@@ -179,26 +178,18 @@ local function desc_or_desc_tree(frame, desc_tree)
 			alts = boolean,
 		}
 	end
-	
+
 	-- Add other single params.
 	params.sclang = boolean
-	params.sclb = {type = "boolean", alias_of = "sclang"}
+	params.sclb = {replaced_by = "sclang", reason = "to avoid confusion with 'labels' as in [[Template:lb]]"}
 	params.nolang = boolean
-	params.nolb = {type = "boolean", alias_of = "nolang"}
+	params.nolb = {replaced_by = "nolang", reason = "to avoid confusion with 'labels' as in [[Template:lb]]"}
 
 	local parent_args
 	if frame.args[1] then
 		parent_args = frame.args
 	else
 		parent_args = frame:getParent().args
-	end
-
-	-- FIXME: Temporary error message.
-	for arg, _ in pairs(parent_args) do
-		if type(arg) == "string" and arg:find("^tag[0-9]*$") then
-			local lbarg = arg:gsub("^tag", "lb")
-			error(("Use %s= instead of %s="):format(lbarg, arg))
-		end
 	end
 
 	-- Error to catch most uses of old-style parameters.
@@ -217,10 +208,12 @@ local function desc_or_desc_tree(frame, desc_tree)
 	local m_param_utils = require(parameter_utilities_module)
 
 	local param_mods = m_param_utils.construct_param_mods {
-		{group = "link", "ref", "l", "q"},
+		{group = {"link", "ref", "l", "q"}},
+		{param = "lb", replaced_by = false, instead = "use 'l' for left labels or 'll' for right labels"},
 		{param = bortypes, type = "boolean", overall = true, separate_no_index = true},
 		{param = calque_aliases, alias_of = "clq"},
 		{param = partial_calque_aliases, alias_of = "pclq"},
+		{param = semi_learned_borrowing_aliases, alias_of = "slb"},
 	}
 
 	local groups, args, globalprops = m_param_utils.parse_list_with_inline_modifiers_and_separate_params {
@@ -235,7 +228,7 @@ local function desc_or_desc_tree(frame, desc_tree)
 		-- lang = function() ... end
 		sc = "sc.default",
 		splitchar = "[,~]",
-		subitem_separator_map = {[","] = "/", ["~"] = " ~ "},
+		subitem_separator_map = {[","] = " / ", ["~"] = " ~ "},
 		pre_normalize_modifiers = function(data)
 			local modtext = data.modtext
 			modtext = modtext:match("^<(.*)>$")
@@ -243,7 +236,7 @@ local function desc_or_desc_tree(frame, desc_tree)
 				error(("Internal error: Passed-in modifier isn't surrounded by angle brackets: %s"):format(
 					data.modtext))
 			end
-			if bortype_set[modtext] or calque_alias_set[modtext] or partial_calque_alias_set[modtext] then
+			if bortype_set[modtext] or calque_alias_set[modtext] or partial_calque_alias_set[modtext] or semi_learned_borrowing_alias_set[modtext] then
 				modtext = modtext .. ":1"
 			end
 			return "<" .. modtext .. ">"
@@ -251,7 +244,7 @@ local function desc_or_desc_tree(frame, desc_tree)
 	}
 
 	local lang = args[1]
-	
+
 	local namespace = mw.title.getCurrentTitle().nsText
 
 	if (namespace == "" or namespace == "Reconstruction") and (
@@ -265,7 +258,7 @@ local function desc_or_desc_tree(frame, desc_tree)
 	if desc_tree or fetch_alt_forms then
 		m_desctree = require(descendants_tree_module)
 	end
-	
+
 	if lang:getCode() ~= lang:getFullCode() then
 		-- [[Special:WhatLinksHere/Wiktionary:Tracking/descendant/etymological]]
 		track("etymological")
@@ -292,32 +285,34 @@ local function desc_or_desc_tree(frame, desc_tree)
 		langname = lang:getDisplayForm()
 	end
 	local langtag
-	
+
 	if args.sclang then
-		local first_termobj = groups[1] and groups[1].terms[1]
-		if not first_termobj then
-			error("sclang= given but no term exists to display the script name of")
-		end
-		local sc_to_use = first_termobj.sc
+		local sc_to_use = args.sc.default
 		if not sc_to_use then
-		else
-			local first_term = first_termobj.term or first_termobj.alt
-			if not first_term then
-				error("sclang= given but first specified item no term or display form to display the script name of")
+			local first_termobj = groups[1] and groups[1].terms[1]
+			if not first_termobj then
+				error("sclang= given but no term exists to display the script name of")
 			end
-			if first_termobj.lang then
-				sc_to_use = first_termobj.lang:findBestScript(first_term)
-			elseif is_family then
-				sc_to_use = require(scripts_module).findBestScriptWithoutLang(first_term, "none is last resort")
-			else
-				sc_to_use = lang:findBestScript(first_term)
+			sc_to_use = first_termobj.sc
+			if not sc_to_use then
+				local first_term = first_termobj.term or first_termobj.alt
+				if not first_term then
+					error("sclang= given but first specified item no term or display form to display the script name of")
+				end
+				if first_termobj.lang then
+					sc_to_use = first_termobj.lang:findBestScript(first_term)
+				elseif is_family then
+					sc_to_use = require(scripts_module).findBestScriptWithoutLang(first_term, "none is last resort")
+				else
+					sc_to_use = lang:findBestScript(first_term)
+				end
 			end
 		end
-		langtag = sc_to_use:getDisplayForm()
+		langtag = sc_to_use:getDisplayForm(lang)
 	else
 		langtag = langname
 	end
-	
+
 	local terms_for_descendant_trees = {}
 	-- Keep track of descendants whose descendant tree we fetch. Don't fetch the same descendant tree twice (which
 	-- can happen especially with Arabic-script terms with the same unvocalized spelling but differing vocalization).
@@ -329,21 +324,21 @@ local function desc_or_desc_tree(frame, desc_tree)
 	local parts = {}
 
 	for i, group in ipairs(groups) do
-		local number_of_items = 0
 		local group_parts = {}
 		local terms_for_alt_forms = {}
 
-		for j, item in ipairs(group.terms) do
+		for _, item in ipairs(group.terms) do
 			local link = ""
 			item.lang = item.lang or proxy_lang
 			item.track_sc = true
 			-- Construct a link out of `item`. Also add the term to the list of descendant trees and/or alternative
 			-- forms to fetch, if the page+ID combination hasn't already been seen.
 			if item.term ~= "-" then -- including term == nil
-				item.show_qualifiers = true
 				link = require(links_module).full_link(item, nil, true)
 				if item.term and (desc_tree or fetch_alt_forms) then
-					local entry_name = require(links_module).get_link_page(item.term, lang, sc)
+					local m_links = require(links_module)
+					-- Fetches information under entry. If term is of type A//B, it checks A.
+					local entry_name = m_links.get_link_page(m_links.remove_links(mw.ustring.gsub(item.term, "//.+$", "")), lang, item.sc)
 					-- NOTE: We use the term and ID as the key, but not the language. This is OK currently because
 					-- all terms have the same language; but if we ever add support for a term-specific language,
 					-- we need to fix this.
@@ -373,11 +368,11 @@ local function desc_or_desc_tree(frame, desc_tree)
 						end
 					end
 				end
-			elseif item.tr or item.ts or item.gloss or item.genders[1] then
+			elseif item.tr or item.ts or item.gloss or item.genders then
 				-- [[Special:WhatLinksHere/Wiktionary:Tracking/descendant/no term]]
 				track("no term")
 				item.term = nil
-				item.show_qualifiers = true
+				item.show_decorations = true
 				link = require(links_module).full_link(item, nil, true)
 				link = link
 					:gsub("<small>%[Term%?%]</small> ", "")
@@ -388,14 +383,11 @@ local function desc_or_desc_tree(frame, desc_tree)
 				track("no term or annotations")
 			end
 			if link ~= "" then
-				if number_of_items > 0 then
-					insert(group_parts, "/")
-				end
-				number_of_items = number_of_items + 1
+				insert(group_parts, item.separator)
 				insert(group_parts, link)
 			end
 		end
-		if number_of_items > 0 then
+		if group_parts[1] then
 			for _, altterm in ipairs(terms_for_alt_forms) do
 				local altform = m_desctree.get_alternative_forms(altterm.lang, altterm.entry_name, altterm.id,
 					globalprops.use_semicolon and "; " or ", ")
@@ -408,12 +400,12 @@ local function desc_or_desc_tree(frame, desc_tree)
 			local group_link = concat(group_parts)
 			insert(parts, group.separator)
 			if not args.notext then
-				insert(parts, get_arrow(group args, i))
+				insert(parts, get_arrow(group, args, i))
 			end
 			-- no pre-qualifiers/labels and no post-qualifiers/dash-labels
-			local post_boolean_labels = get_post_qualifiers_labels(group, args, i, proxy_lang)
+			local post_boolean_labels = get_post_decorations(group, args, i, proxy_lang)
 			if post_boolean_labels and post_boolean_labels[1] then
-				group_link = require(pron_qualifier_module).format_qualifiers {
+				group_link = require(decorations_module).format_decorations {
 					lang = proxy_lang,
 					text = group_link,
 					ll = post_boolean_labels,
@@ -460,14 +452,13 @@ local function desc_or_desc_tree(frame, desc_tree)
 		return descendants
 	end
 
-	local initial_labels, initial_quals = get_pre_qualifiers_labels(nil, args, 0)
-	local final_boolean_labels, final_quals, final_dash_labels = get_post_qualifiers_labels(nil, args, 0, proxy_lang)
+	local initial_labels, initial_quals = get_pre_decorations(nil, args, 0)
+	local final_boolean_labels, final_quals, final_dash_labels = get_post_decorations(nil, args, 0, proxy_lang)
 
 	local all_linktext = concat(parts)
 	if initial_labels and initial_labels[1] or initial_quals and initial_quals[1] or
-			final_boolean_labels and final_boolean_labels[1] or final_quals and final_quals[1] or
-			final_refs and final_refs[1] then
-		all_linktext = require(pron_qualifier_module).format_qualifiers {
+			final_boolean_labels and final_boolean_labels[1] or final_quals and final_quals[1] then
+		all_linktext = require(decorations_module).format_decorations {
 			lang = proxy_lang,
 			text = all_linktext,
 			l = initial_labels,
