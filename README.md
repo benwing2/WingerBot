@@ -399,10 +399,18 @@ the reason (and, for abuse filters, the public filter ID when available). Older
 journals remain readable. Cancelled or unsubmitted pages may have no record.
 The final summary also counts failures, cancellations and previously saved pages.
 
-For non-serial independent transformations, resume by repeating the same command with `--resume-edits`. Confirmed saves and recovered matching text in the ledger
-are skipped; other selected pages are revalidated against live text. Keep the same wiki,
-account, original/replacement files, transformation and selection arguments: the ledger
-stores titles and statuses, not fingerprints of inputs or the target wiki.
+For non-serial independent transformations, resume by repeating the same command
+with `--resume-edits`. Pages whose latest journal status is `saved` or
+`recovered-saved` are skipped **before content preloading**, without downloading
+their revisions or templates, running their callbacks or saving them again.
+The summary counts them as `resumed-saved`. Remaining pages are packed into
+preload batches while preserving their original input indices and range selection.
+Other selected pages, including previously unchanged/skipped pages, are
+revalidated against live text. Live page sources such as categories and backlinks
+still need to enumerate their members; an explicit local page list avoids that
+enumeration cost. Keep the same wiki, account, original/replacement files,
+transformation and selection arguments: the ledger stores titles and statuses,
+not fingerprints of inputs or the target wiki.
 
 If a page's last record is `started`, `failed-or-uncertain`, `uncertain` or
 `uncertain-conflict`, resumption without manual review is blocked. The error lists

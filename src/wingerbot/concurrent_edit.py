@@ -608,15 +608,28 @@ class Pool:
                 self.metrics.add('preload batch', time.monotonic() - started)
         self.trace(f'Preload end: {count} pages')
 
-    def reserve(self, title):
-        self.collect(block=False)
-        self.check_running()
+    def register_title(self, title):
         if title in self.seen:
             raise ValueError(f'Duplicate page in concurrent run: {title}')
         self.seen.add(title)
-        if self.journal and title in self.journal.saved:
-            self.counts["resumed-saved"] += 1
+
+    def skip_confirmed(self, title):
+        """Consume a journal-confirmed page locally, before any content preload."""
+        if not self.journal or title not in self.journal.saved:
             return False
+        self.collect(block=False)
+        self.check_running()
+        self.register_title(title)
+        self.counts["resumed-saved"] += 1
+        return True
+
+    def reserve(self, title):
+        # Keep the same skip behavior for callers without preloading.
+        if self.skip_confirmed(title):
+            return False
+        self.collect(block=False)
+        self.check_running()
+        self.register_title(title)
         while len(self.pending) >= self.limit:
             self.collect()
             self.check_running()

@@ -142,7 +142,7 @@ class PushFindRegexTests(unittest.TestCase):
         cls.blib = importlib.import_module('wingerbot.blib')
         cls.push = importlib.import_module('wingerbot.push_find_regex_changes')
 
-    def run_push(self, orig, repl, texts, *flags, conflict=None):
+    def run_push(self, orig, repl, texts, *flags, conflict=None, journal=None):
         def write_blocks(path, records):
             with path.open('w', encoding='utf-8') as f:
                 for index, title, text in records:
@@ -162,7 +162,7 @@ class PushFindRegexTests(unittest.TestCase):
             if args.jobs is None:
                 yield None
                 return
-            pool = concurrent.Pool(args.jobs, Event(), report)
+            pool = concurrent.Pool(args.jobs, Event(), report, journal=journal)
             pools.append(pool)
             try:
                 yield pool
@@ -180,6 +180,43 @@ class PushFindRegexTests(unittest.TestCase):
                 self.push.main(['--origfile', str(origfile), '--direcfile', str(replfile),
                                 '--comment', 'test', *flags])
         return site, pools, out.getvalue(), err.getvalue()
+
+    @contextmanager
+    def resume_journal(self, records):
+        concurrent = self.blib.concurrent_edit
+        with TemporaryDirectory() as directory:
+            path = Path(directory) / 'edits.jsonl'
+            journal = concurrent.Journal(path)
+            for title, status in records:
+                journal.record(title, status)
+            journal.close()
+            journal = concurrent.Journal(path, resume=True, reviewed=True)
+            try:
+                yield journal
+            finally:
+                journal.close()
+
+    def test_directive_resume_prefilters_confirmed_before_preload(self):
+        orig = [(10, 'outside', 'old'), (20, 'already_saved', 'old'),
+                (30, 'retry', 'old'), (40, 'recovered', 'old'),
+                (50, 'yet to save', 'old'), (60, 'already done', 'old')]
+        repl = [(i, title, 'new') for i, title, _ in orig]
+        records = [('outside', 'saved'), ('already saved', 'saved'),
+                   ('recovered', 'recovered-saved'), ('already done', 'saved'),
+                   ('retry', 'failed-or-uncertain')]
+        with self.resume_journal(records) as journal:
+            site, pools, out, _ = self.run_push(
+                orig, repl, {title.replace('_', ' '): 'old' for _, title, _ in orig},
+                '--jobs', '2', '--edit-preload', '2', '--save', '20', '60', journal=journal)
+        # Use canonical titles from Page.title(), preserve original indices,
+        # and request only unfinished pages, packed into one batch.
+        self.assertEqual(site.preloads, [(('retry', 'yet to save'), 2, True)])
+        self.assertCountEqual([x[:2] for x in site.saves], [('retry', 'new'), ('yet to save', 'new')])
+        self.assertEqual(pools[0].counts, {'saved': 2, 'resumed-saved': 3})
+        self.assertIn('Page 30 retry:', out)
+        self.assertIn('Page 50 yet to save:', out)
+        self.assertNotIn('Page 20 already', out)
+        self.assertEqual(site.revisions['already saved'], (1, 'old'))
 
     def test_directive_preload_embedded_range_and_conflict_check(self):
         orig = [(5, 'outside', 'x'), (13, 'one', 'old'), (18, 'unchanged', 'same'),
@@ -313,11 +350,11 @@ class PushFindRegexTests(unittest.TestCase):
                 Namespace(jobs=None, edit_journal='journal', save=True), None, None, lambda p: None)
 
 
-    def run_driver(self, site, callback, flags, **kwargs):
+    def run_driver(self, site, callback, flags, *, journal=None, **kwargs):
         concurrent = self.blib.concurrent_edit
         parser = self.blib.create_argparser('example', no_beginning_line=True, supports_concurrent_edits=True)
         args = parser.parse_args(flags)
-        pool = concurrent.Pool(args.jobs, Event(), lambda _: None, concurrent.Metrics())
+        pool = concurrent.Pool(args.jobs, Event(), lambda _: None, concurrent.Metrics(), journal=journal)
 
         @contextmanager
         def editing(args, site, report):
@@ -333,6 +370,51 @@ class PushFindRegexTests(unittest.TestCase):
                 patch.object(self.blib, 'site', site), patch.object(concurrent, 'editing', editing):
             self.blib.do_pagefile_cats_refs(args, None, None, callback, **kwargs)
         return pool
+
+    def test_generic_pagefile_resume_prefilters_confirmed_before_preload(self):
+        names = list('abcdefgh')
+        records = [('a', 'saved'), ('b', 'unchanged-or-skipped'), ('c', 'saved'),
+                   ('d', 'recovered-saved'), ('e', 'rejected'), ('f', 'saved'), ('h', 'saved')]
+        with TemporaryDirectory() as directory, self.resume_journal(records) as journal:
+            pagefile = Path(directory) / 'pages.txt'
+            pagefile.write_text('\n'.join(names) + '\n', encoding='utf-8')
+            site = FakeSite(dict.fromkeys(names, 'old'))
+            calls = []
+            def callback(p):
+                calls.append((p.index, p.title))
+                return 'new', 'test'
+            pool = self.run_driver(site, callback,
+                ['--pagefile', str(pagefile), '--jobs', '2', '--edit-preload', '2', '--save'],
+                journal=journal)
+        self.assertEqual(site.preloads, [(('b', 'e'), 2, True), (('g',), 2, True)])
+        self.assertCountEqual(calls, [(2, 'b'), (5, 'e'), (7, 'g')])
+        self.assertCountEqual([x[0] for x in site.saves], ['b', 'e', 'g'])
+        self.assertEqual(pool.counts, {'resumed-saved': 5, 'saved': 3})
+
+    def test_resume_all_confirmed_no_content_requests(self):
+        for preload in ([], ['--edit-preload', '2']):
+            with self.subTest(preload=preload), self.resume_journal(
+                    [('a', 'saved'), ('b', 'recovered-saved')]) as journal:
+                site = FakeSite({'a': 'old', 'b': 'old'})
+                pool = self.run_driver(site, lambda _: self.fail('confirmed callback ran'),
+                    ['--pages', 'a,b', '--jobs', '2', '--save', *preload], journal=journal)
+                self.assertEqual(site.preloads, [])
+                self.assertEqual(site.saves, [])
+                self.assertEqual(pool.counts, {'resumed-saved': 2})
+                self.assertNotIn('read', pool.metrics.samples)
+
+    def test_duplicate_confirmed_title_not_silently_counted_twice(self):
+        concurrent = self.blib.concurrent_edit
+        with self.resume_journal([('a b', 'saved')]) as journal:
+            site = FakeSite({'a b': 'old'})
+            pool = concurrent.Pool(2, Event(), lambda _: None, journal=journal)
+            with patch.object(self.blib, 'site', site):
+                with self.assertRaisesRegex(ValueError, 'Duplicate page'):
+                    list(self.blib.iter_preloaded_pages(
+                        [(1, 'a_b'), (2, 'a b')], 10, lambda item: item[1], edit_pool=pool))
+            pool.finish()
+            self.assertEqual(pool.counts, {'resumed-saved': 1})
+            self.assertEqual(site.preloads, [])
 
     def test_preload_mixed_categories_refs_filters_and_indices(self):
         site = FakeSite({name: 'old' for name in ('a', 'b', 'c', 'd', 'skip')})

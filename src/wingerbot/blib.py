@@ -1625,16 +1625,26 @@ def iter_preloaded_pages(items, batch_size, get_title, *, edit_pool=None, templa
     """
     from contextlib import nullcontext
 
-    items = iter(items)
-    while batch := list(itertools.islice(items, batch_size)):
+    def pending_items():
+        for item in items:
+            page = Page(site, get_title(item))
+            # Normalize with Page.title(), exactly as the submission path does.
+            # In particular, an underscore spelling in a directive file must
+            # match the canonical title recorded in the journal.
+            if edit_pool is not None and edit_pool.skip_confirmed(page.title()):
+                continue
+            yield item, page
+
+    pending = pending_items()
+    while batch := list(itertools.islice(pending, batch_size)):
         with edit_pool.preloading(len(batch)) if edit_pool is not None else nullcontext():
-            pages = [Page(site, get_title(item)) for item in batch]
+            pages = [page for _, page in batch]
             loaded = {page.title(): page for page in site.preloadpages(
                 pages, groupsize=batch_size, templates=templates)}
             for page in pages:
                 if page.title() not in loaded:
                     raise RuntimeError("Preload omitted page: %s" % page.title())
-        for item, page in zip(batch, pages):
+        for item, page in batch:
             yield item, loaded[page.title()]
         # Do not retain the previous batch while retrieving the next one.
         del pages, loaded, batch
@@ -1801,6 +1811,10 @@ def _do_pagefile_cats_refs(
             return
 
         if edit_preload:
+            # Skip confirmed saves before filling the local batch, so even
+            # sparse unfinished pages are packed into full preload requests.
+            if edit_pool is not None and edit_pool.skip_confirmed(pagetitle):
+                return
             pending_preload.append((index, pagetitle))
             if len(pending_preload) >= edit_preload:
                 flush_preload()
