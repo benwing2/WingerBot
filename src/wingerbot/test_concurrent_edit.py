@@ -18,6 +18,30 @@ class Tests(unittest.TestCase):
             'median=0.125s, p95=0.125s, max=0.125s',
         ])
 
+    def test_serial_preload_timings_preserve_session_and_errors(self):
+        from types import SimpleNamespace
+        from unittest.mock import Mock
+        from concurrent_edit import serial_preload_timings, timed, local
+        original = Mock()
+        http = SimpleNamespace(session=original)
+        lines = []
+        failure = RuntimeError('request failed')
+        response = object()
+        original.request.side_effect = [response, failure]
+
+        with self.assertRaises(RuntimeError) as raised:
+            with serial_preload_timings(http, lines.append):
+                with timed('read'):
+                    self.assertIs(http.session.request('GET', 'https://example.org/api.php?action=query'), response)
+                http.session.request('POST', 'https://example.org/api.php', data='action=query&prop=info')
+        self.assertIs(raised.exception, failure)
+        self.assertIs(http.session, original)
+        self.assertIsNone(getattr(local, 'metrics', None))
+        self.assertEqual(original.request.call_count, 2)
+        self.assertTrue(any(line.startswith('Timing HTTP request: n=2') for line in lines))
+        self.assertTrue(any(line.startswith('Timing read: n=1') for line in lines))
+        self.assertTrue(any(line.startswith('Timing HTTP API action=query, prop=info: n=1') for line in lines))
+
     def test_api_operations(self):
         url = 'https://example.org/w/api.php'
         self.assertEqual(api_operation(('GET', url + '?action=query&prop=revisions%7Cinfo&titles=Secret'), {}),

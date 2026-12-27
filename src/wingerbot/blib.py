@@ -730,9 +730,10 @@ def save_concurrent_edit(page, title, p, new, comment, protection, revision, tex
 
 def do_edit(args: argparse.Namespace, index: Index, page: Page | str, process: ProcessTextOnPageCallback,
             no_fetch_text: bool = False, must_exist: bool = False, msg_index: str | None = None,
-            msg_title: str | None = None) -> None:
-    p = create_process_page_params(args, index, page, no_fetch_text=no_fetch_text, must_exist=must_exist,
-                                   msg_index=msg_index, msg_title=msg_title)
+            msg_title: str | None = None, *, assign_dry_run_text: bool = True) -> None:
+    with concurrent_edit.timed("read"):
+        p = create_process_page_params(args, index, page, no_fetch_text=no_fetch_text, must_exist=must_exist,
+                                       msg_index=msg_index, msg_title=msg_title)
     if p is None:
         return
     pwpage = p.page
@@ -740,14 +741,19 @@ def do_edit(args: argparse.Namespace, index: Index, page: Page | str, process: P
     try:
         if args.verbose:
             p.msg("Begin processing")
-        retval = process(p)
-        new, comment, has_changed = handle_process_page_retval(retval, p.text, p.msg, args.verbose, args.diff)
+        with concurrent_edit.timed("process"):
+            retval = process(p)
+            new, comment, has_changed = handle_process_page_retval(retval, p.text, p.msg, args.verbose, args.diff)
         if has_changed:
+            # Pywikibot's text setter calls botMayEdit(), which can enumerate
+            # every transcluded template and parse the page again. A read-only
+            # preloaded preview doesn't need to mutate the Page object.
+            # Preserve historical in-memory mutation for direct/legacy callers.
+            if args.save or assign_dry_run_text:
+                def assign_changed_page():
+                    pwpage.text = new
 
-            def assign_changed_page():
-                pwpage.text = new
-
-            try_repeatedly(assign_changed_page, p.errandmsg, "assign changed page to 'page.text'")
+                try_repeatedly(assign_changed_page, p.errandmsg, "assign changed page to 'page.text'")
             if args.save:
                 p.msg("Saving with comment = %s" % comment)
                 safe_page_save(pwpage, comment, p.errandmsg)
@@ -1631,8 +1637,6 @@ def iter_preloaded_pages(items, batch_size, get_title, *, edit_pool=None, templa
     producer owns them until the corresponding page is dispatched. Consume
     all API continuation before handing any Page to a worker.
     """
-    from contextlib import nullcontext
-
     def pending_items():
         for item in items:
             # Read-only traversal preserves the source Page (including
@@ -1647,7 +1651,8 @@ def iter_preloaded_pages(items, batch_size, get_title, *, edit_pool=None, templa
 
     pending = pending_items()
     while batch := list(itertools.islice(pending, batch_size)):
-        with edit_pool.preloading(len(batch)) if edit_pool is not None else nullcontext():
+        with (edit_pool.preloading(len(batch)) if edit_pool is not None
+              else concurrent_edit.timed("preload batch")):
             pages = [page for _, page in batch]
             loaded = {page.title(): page for page in site.preloadpages(
                 pages, groupsize=batch_size, templates=templates)}
@@ -1674,6 +1679,10 @@ def do_pagefile_cats_refs(args, *pos, **kwargs):
         if getattr(args, "prefix_pages", "-") != "-" and not getattr(args, "prefix_namespace", None):
             raise ValueError("--prefix-pages requires --prefix-namespace (e.g. 0 for mainspace)")
     if getattr(args, "jobs", None) is None:
+        if getattr(args, "preload", None):
+            from pywikibot.comms import http
+            with concurrent_edit.serial_preload_timings(http, errmsg):
+                return _do_pagefile_cats_refs(args, *pos, **kwargs)
         return _do_pagefile_cats_refs(args, *pos, **kwargs)
     if any(getattr(args, flag, False) for flag in ("stdin", "find_regex", "begin_end", "find_regex_output")):
         raise ValueError("Concurrent mode supports live page sources only")
@@ -1885,22 +1894,25 @@ def _do_pagefile_cats_refs(
             errandmsg("Page %s %s: %s" % (index, pagetitle, txt))
 
         def do_process_page(p: ProcessPageParams) -> ProcessPageRetval:
-            pagetext = p.text if edit_pool is not None else (safe_page_text(p.page, p.errandmsg) if not no_fetch_text else "")
+            pagetext = p.text if edit_pool is not None or preloaded else (safe_page_text(p.page, p.errandmsg) if not no_fetch_text else "")
             return do_process_text_on_page(p.index, p.title, pagetext, p.page, None, p.msg,
                                            concurrent_page_exists=p.concurrent_page_exists,
                                            already_filtered=edit_pool is not None or preloaded)
 
         if args.find_regex_output:
             # We are reading from Wiktionary but asked to output in find_regex format.
-            pagetext = safe_page_text(page, errandpagemsg) if not no_fetch_text else ""
-            retval = do_process_page(ProcessPageParams(args, index, pagetitle, pagetext, page=page))
-            do_handle_stdin_retval(args, retval, pagetext, None, pagemsg, output_format="find-regex")
+            with concurrent_edit.timed("read"):
+                pagetext = safe_page_text(page, errandpagemsg) if not no_fetch_text else ""
+            with concurrent_edit.timed("process"):
+                retval = do_process_page(ProcessPageParams(args, index, pagetitle, pagetext, page=page))
+                do_handle_stdin_retval(args, retval, pagetext, None, pagemsg, output_format="find-regex")
         else:
             if edit_pool is not None:
                 submit_concurrent_edit(edit_pool, args, index, pagetitle, do_process_page,
                                        preloaded=page if preloaded else None)
             else:
-                do_edit(args, index, page, do_process_page, no_fetch_text=no_fetch_text)
+                do_edit(args, index, page, do_process_page, no_fetch_text=no_fetch_text,
+                        assign_dry_run_text=not preloaded)
 
     if hasattr(args, "stdin") and (args.stdin or args.find_regex or args.begin_end):
         pages_to_filter = None

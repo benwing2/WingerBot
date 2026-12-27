@@ -82,6 +82,8 @@ class FakePage:
 
     @text.setter
     def text(self, text):
+        # Pywikibot 11.10.0 checks bot exclusion even on an assignment.
+        self.botMayEdit()
         self.new_text = text
 
     def exists(self):
@@ -184,7 +186,12 @@ class PushFindRegexTests(unittest.TestCase):
         pywikibot.Page = pywikibot.Category = FakePage
         pywikibot.output = lambda _: None
         pywikibot.exceptions = SimpleNamespace(NoPageError=NoPageError, EditConflictError=EditConflictError)
-        modules = {'wingerbot': package, 'pywikibot': pywikibot}
+        comms = ModuleType('pywikibot.comms')
+        http = ModuleType('pywikibot.comms.http')
+        http.session = SimpleNamespace(request=lambda *args, **kwargs: object())
+        comms.http = http
+        modules = {'wingerbot': package, 'pywikibot': pywikibot,
+                   'pywikibot.comms': comms, 'pywikibot.comms.http': http}
         try:
             importlib.import_module('mwparserfromhell')
             cls.real_wikitext_parser = True
@@ -506,10 +513,48 @@ class PushFindRegexTests(unittest.TestCase):
                                             supports_concurrent_edits=True)
         args = parser.parse_args(flags)
         start, end = self.blib.parse_start_end(args.start, args.end)
-        with redirect_stdout(StringIO()) as out, redirect_stderr(StringIO()), \
+        with redirect_stdout(StringIO()) as out, redirect_stderr(StringIO()) as err, \
                 patch.object(self.blib, 'site', site):
             self.blib.do_pagefile_cats_refs(args, start, end, callback, **kwargs)
+        self.last_read_err = err.getvalue()
         return out.getvalue()
+
+    def test_read_preload_preview_does_not_assign_or_check_bot_exclusion(self):
+        from pywikibot.comms import http
+        site = FakeSite({'a': 'old', 'b': 'same'})
+        pages = []
+        original_preload = site.preloadpages
+        original_session = http.session
+
+        def preload(pages_to_load, **kwargs):
+            # Simulate one transport request per batch.
+            http.session.request('GET', 'https://example.org/api.php?action=query&prop=revisions')
+            yield from original_preload(pages_to_load, **kwargs)
+
+        def callback(p):
+            pages.append(p.page)
+            return ('new', 'test') if p.title == 'a' else None
+
+        with patch.object(site, 'preloadpages', preload), patch.object(FakePage, 'botMayEdit', return_value=True) as check:
+            out = self.run_read_driver(site, callback, ['--pages', 'a,b', '--preload', '2', '--diff'])
+        check.assert_not_called()
+        self.assertEqual([page.text for page in pages], ['old', 'same'])
+        self.assertEqual(site.saves, [])
+        self.assertIn('Would save with comment = test', out)
+        self.assertIn('Sequential preload:', self.last_read_err)
+        self.assertIn('Timing preload batch: n=1', self.last_read_err)
+        self.assertIn('Timing HTTP API action=query, prop=revisions: n=1', self.last_read_err)
+        self.assertIn('Timing read: n=2', self.last_read_err)
+        self.assertIn('Timing process: n=2', self.last_read_err)
+        self.assertNotIn('Timing ', out)
+        self.assertIs(http.session, original_session)
+
+        # The legacy path retains the historical in-memory assignment.
+        with patch.object(FakePage, 'botMayEdit', return_value=True) as check:
+            self.run_read_driver(site, callback, ['--pages', 'a,b'])
+        check.assert_called_once_with()
+        self.assertEqual(pages[-2].text, 'new')
+        self.assertNotIn('Sequential preload:', self.last_read_err)
 
     def test_read_preload_mixed_live_sources_and_filters(self):
         site = FakeSite(dict.fromkeys(('a', 'b', 'c', 'd', 'skip', 'e'), 'old'))

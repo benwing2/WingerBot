@@ -127,6 +127,45 @@ def timed(name):
 
 
 
+class TimingSession:
+    """Observe the existing session without changing its transport or retries."""
+    def __init__(self, original, metrics):
+        self.original = original
+        self.metrics = metrics
+
+    def __getattr__(self, name):
+        return getattr(self.original, name)
+
+    def request(self, *args, **kwargs):
+        operation = api_operation(args, kwargs)
+        started = time.monotonic()
+        try:
+            return self.original.request(*args, **kwargs)
+        finally:
+            duration = time.monotonic() - started
+            self.metrics.add("HTTP request", duration)
+            self.metrics.add(f"HTTP API {operation}", duration)
+
+
+@contextmanager
+def serial_preload_timings(http, report):
+    """Collect comparable timings while retaining the legacy serial behavior."""
+    original = http.session
+    previous = getattr(local, "metrics", None)
+    metrics = Metrics()
+    started = time.monotonic()
+    http.session = TimingSession(original, metrics)
+    local.metrics = metrics
+    try:
+        yield
+    finally:
+        elapsed = time.monotonic() - started
+        http.session = original
+        local.metrics = previous
+        report(f"Sequential preload: {elapsed:.2f}s")
+        metrics.report(report)
+
+
 @contextmanager
 def processing_callback():
     """Disallow known/unknown write API actions from transformation callbacks."""

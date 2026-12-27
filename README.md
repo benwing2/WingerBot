@@ -238,7 +238,16 @@ selection, page filters, deduplication, original indices, ranges and callback or
 preserved; title-only filters are applied before downloading a batch. Mixed live sources
 can share a batch. The source enumeration itself still needs its normal API requests,
 and regex matching is local: `-e inline` does not restrict the pages downloaded from a
-reference list. The callbacks remain serial.
+reference list. The callbacks remain serial. When a callback proposes a change
+in a preloaded dry run, the driver displays the proposed change without assigning
+it to Pywikibot's Page.text property (which would trigger an unnecessary
+bot-exclusion check and template enumeration). Ordinary non-preloaded legacy
+calls retain their historical in-memory assignment behavior.
+
+`--preload` prints a sequential elapsed-time and timing summary to stderr, with
+batch preload, page read, page processing and HTTP operation statistics. It uses
+the existing Pywikibot session and retry behavior without concurrent workers.
+Redirecting stdout still captures only the normal script output.
 
 `--preload` cannot be combined with `--save`, `--jobs`, offline text/dump input
 (or `find_regex.py --input-from-diff`), or a driver that requests no page text
