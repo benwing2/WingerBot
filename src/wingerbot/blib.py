@@ -720,10 +720,10 @@ def save_concurrent_edit(page, title, p, new, comment, protection, revision, tex
         with concurrent_edit.timed("reconcile"):
             status = concurrent_edit.reconcile_edit(fetch_live, new, revision, text)
         p.errandmsg(f"Save reconciliation: {status}")
-        return status
+        return concurrent_edit.PageOutcome(status, str(exc))
     except pywikibot.exceptions.EditConflictError as exc:
         p.errandmsg("WARNING: Edit conflict, not retrying: %s" % exc)
-        return "conflict"
+        return concurrent_edit.PageOutcome("conflict", "editconflict")
     p.msg("Saved with comment = %s" % comment)
     return "saved"
 

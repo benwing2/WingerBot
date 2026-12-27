@@ -37,7 +37,7 @@ class Tests(unittest.TestCase):
         sessions.local.session = session
         session.request.return_value.status_code = 200
         session.request.return_value.headers = {}
-        session.request.return_value.json.return_value = {}
+        session.request.return_value.json.return_value = {'edit': {'result': 'Success'}}
         sessions.request('POST', 'https://example.org/w/api.php', data='action=edit&token=secret')
         self.assertEqual(len(metrics.samples['HTTP request']), 1)
         self.assertEqual(metrics.samples['HTTP request'], metrics.samples['HTTP API action=edit'])
@@ -74,9 +74,11 @@ class Tests(unittest.TestCase):
         session.request.return_value.status_code = 503
         session.request.return_value.headers = {'Retry-After': '5'}
         session.request.return_value.json.return_value = {}
-        with self.assertRaises(StopRun):
+        from concurrent_edit import AmbiguousEdit
+        with self.assertRaises(AmbiguousEdit):
             sessions.request('POST', 'https://example.org/api.php', data='action=edit')
         self.assertEqual(session.request.call_count, 1)
+        self.assertFalse(sessions.stopped.is_set())
 
     def test_transport_recovery(self):
         from unittest.mock import Mock
@@ -91,7 +93,7 @@ class Tests(unittest.TestCase):
             session = Mock()
             sessions.local.session = session
             ok = Mock(status_code=200, headers={})
-            ok.json.return_value = {}
+            ok.json.return_value = {'edit': {'result': 'Success'}} if action == 'edit' else {}
             session.request.side_effect = [error('timeout'), ok]
             if retries:
                 self.assertIs(sessions.request('POST', 'https://example.org/api.php', data='action='+action), ok)
@@ -233,7 +235,7 @@ class Tests(unittest.TestCase):
                 if not release[i].wait(5):
                     raise AssertionError('HTTP gate test stalled')
                 response = Mock(status_code=200, headers={})
-                response.json.return_value = {}
+                response.json.return_value = {} if i == jobs else {'edit': {'result': 'Success'}}
                 return response
             finally:
                 with lock:
@@ -277,8 +279,8 @@ class Tests(unittest.TestCase):
             entered.set()
             if not release.wait(5):
                 raise AssertionError('HTTP gate test stalled')
-            response = Mock(status_code=503, headers={})
-            response.json.return_value = {}
+            response = Mock(status_code=200, headers={})
+            response.json.return_value = {'error': {'code': 'assertuserfailed'}}
             return response
         def send(fn, attempted=None):
             sessions.local.session = Mock()
@@ -295,7 +297,7 @@ class Tests(unittest.TestCase):
                 self.assertFalse(second_sent.wait(0.1))
             finally:
                 release.set()
-            with self.assertRaisesRegex(StopRun, 'HTTP 503'):
+            with self.assertRaisesRegex(StopRun, 'assertuserfailed'):
                 a.result(timeout=3)
             with self.assertRaises(NotSent):
                 b.result(timeout=3)
@@ -388,6 +390,7 @@ class Tests(unittest.TestCase):
         session.request.return_value.json.return_value = {}
         with processing_callback():
             sessions.request('GET', 'https://example.org/api.php?action=query')
+        session.request.return_value.json.return_value = {'edit': {'result': 'Success'}}
         sessions.request('POST', 'https://example.org/api.php', data='action=edit')
         self.assertEqual(session.request.call_count, 2)
 
@@ -436,6 +439,176 @@ class Tests(unittest.TestCase):
             self.assertEqual(pool.counts, {'deferred': 1})
         finally:
             pool.finish(abort=True)
+
+
+    def mock_response(self, data, status=200, headers=None):
+        from unittest.mock import Mock
+        response = Mock(status_code=status, headers=headers or {})
+        if isinstance(data, Exception):
+            response.json.side_effect = data
+        else:
+            response.json.return_value = data
+        return response
+
+    def mock_session(self, *responses, **kwargs):
+        from unittest.mock import Mock
+        sessions = Sessions(None, threading.Event(), **kwargs)
+        sessions.backoff = Mock()
+        session = Mock()
+        session.request.side_effect = responses
+        sessions.local.session = session
+        return sessions, session
+
+    def test_warning_retry_same_protected_edit(self):
+        from concurrent_edit import PageRejected
+        from contextlib import redirect_stderr
+        from io import StringIO
+        warning = self.mock_response({'error': {'code': 'abusefilter-warning',
+            'info': 'unbalanced template tagging', 'abusefilter': {'id': '42'}}})
+        ok = self.mock_response({'edit': {'result': 'Success', 'newrevid': 2}})
+        payload = 'action=edit&title=X&text=updated&baserevid=1&basetimestamp=old&nocreate=1&assertuser=Bot&assert=user'
+        for responses, retry, expected_count, saved in [
+            ([warning, ok], True, 2, True),
+            ([warning, warning], True, 2, False),
+            ([warning], False, 1, False),
+        ]:
+            with self.subTest(retry=retry, saved=saved), redirect_stderr(StringIO()) as err:
+                sessions, session = self.mock_session(*responses, retry_abusefilter_warnings=retry)
+                if saved:
+                    self.assertIs(sessions.request('POST', 'https://example.org/api.php', data=payload), ok)
+                else:
+                    with self.assertRaisesRegex(PageRejected, r'abusefilter-warning \(filter 42\)'):
+                        sessions.request('POST', 'https://example.org/api.php', data=payload)
+                self.assertEqual(session.request.call_count, expected_count)
+                self.assertTrue(all(call == session.request.call_args_list[0]
+                                    for call in session.request.call_args_list))
+                self.assertEqual('retrying the identical protected edit once' in err.getvalue(), retry)
+                self.assertFalse(sessions.stopped.is_set())
+
+    def test_hard_rejections_and_conflicts_are_page_local(self):
+        from concurrent_edit import PageRejected
+        for code in ('abusefilter-disallowed', 'protectedpage', 'protectedtitle', 'cascadeprotected',
+                     'spamblacklist', 'titleblacklist-forbidden', 'contenttoobig',
+                     'editconflict', 'pagedeleted', 'articleexists', 'missingtitle'):
+            with self.subTest(code=code):
+                sessions, session = self.mock_session(self.mock_response({'error': {'code': code}}))
+                with self.assertRaises(PageRejected) as cm:
+                    sessions.request('POST', 'https://example.org/api.php', data='action=edit')
+                self.assertEqual(cm.exception.status, 'conflict' if code in {
+                    'editconflict', 'pagedeleted', 'articleexists', 'missingtitle'} else 'rejected')
+                self.assertEqual(cm.exception.detail, code)
+                self.assertEqual(session.request.call_count, 1)
+                self.assertFalse(sessions.stopped.is_set())
+
+    def test_nested_edit_failure_and_captcha(self):
+        from concurrent_edit import PageRejected
+        sessions, session = self.mock_session(self.mock_response({'edit': {
+            'result': 'Failure', 'spamblacklist': 'x'}}))
+        with self.assertRaisesRegex(PageRejected, 'spamblacklist'):
+            sessions.request('POST', 'https://example.org/api.php', data='action=edit')
+        self.assertFalse(sessions.stopped.is_set())
+        sessions, session = self.mock_session(self.mock_response({'edit': {
+            'result': 'Failure', 'captcha': {'id': '1'}}}))
+        with self.assertRaisesRegex(StopRun, 'CAPTCHA'):
+            sessions.request('POST', 'https://example.org/api.php', data='action=edit')
+        self.assertTrue(sessions.stopped.is_set())
+        self.assertEqual(session.request.call_count, 1)
+
+    def test_read_retry_after_transient_http(self):
+        from concurrent_edit import DeferredRequest
+        bad = self.mock_response(ValueError('not json'), 503, {'Retry-After': '7'})
+        ok = self.mock_response({'query': {}})
+        sessions, session = self.mock_session(bad, bad, ok)
+        self.assertIs(sessions.request('GET', 'https://example.org/api.php?action=query'), ok)
+        self.assertEqual(session.request.call_count, 3)
+        self.assertEqual([c.args[0] for c in sessions.backoff.defer.call_args_list], [7, 10])
+        self.assertFalse(sessions.stopped.is_set())
+        sessions, session = self.mock_session(bad, bad, bad)
+        with self.assertRaises(DeferredRequest):
+            sessions.request('GET', 'https://example.org/api.php?action=query')
+        self.assertEqual(session.request.call_count, 3)
+        self.assertFalse(sessions.stopped.is_set())
+
+    def test_ambiguous_edit_response_never_retried(self):
+        from concurrent_edit import AmbiguousEdit
+        for response in (self.mock_response(ValueError('not json')),
+                         self.mock_response(ValueError('not json'), 502),
+                         self.mock_response({}, 503, {'Retry-After': '20'}),
+                         self.mock_response({}),
+                         self.mock_response({'error': {'code': 'internal_api_error_DBQueryTimeoutError'}})):
+            sessions, session = self.mock_session(response)
+            with self.assertRaises(AmbiguousEdit):
+                sessions.request('POST', 'https://example.org/api.php', data='action=edit')
+            self.assertEqual(session.request.call_count, 1)
+            self.assertFalse(sessions.stopped.is_set())
+            self.assertTrue(sessions.backoff.defer.called)
+
+    def test_readonly_retry_and_persistent_global_rejection(self):
+        for code in ('readonly', 'maxlag', 'ratelimited'):
+            bad = self.mock_response({'error': {'code': code}})
+            ok = self.mock_response({'edit': {'result': 'Success'}})
+            sessions, session = self.mock_session(bad, ok)
+            self.assertIs(sessions.request('POST', 'https://example.org/api.php', data='action=edit'), ok)
+            sessions, session = self.mock_session(*([bad] * 5))
+            with self.assertRaisesRegex(StopRun, 'retries exhausted'):
+                sessions.request('POST', 'https://example.org/api.php', data='action=edit')
+            self.assertTrue(sessions.stopped.is_set())
+            self.assertEqual(session.request.call_count, 5)
+
+    def test_page_failure_summary_and_journal(self):
+        import json
+        from pathlib import Path
+        from tempfile import TemporaryDirectory
+        from concurrent_edit import PageRejected, PageOutcome, DeferredRequest
+        from contextlib import redirect_stderr
+        from io import StringIO
+        with TemporaryDirectory() as directory, redirect_stderr(StringIO()):
+            path = Path(directory) / 'edits.jsonl'
+            journal = Journal(path)
+            reports = []
+            pool = Pool(2, threading.Event(), reports.append, journal=journal)
+            def rejected():
+                raise PageRejected('abusefilter-disallowed', filter_id='42')
+            def deferred():
+                raise DeferredRequest('action=edit: ConnectTimeout; retries exhausted')
+            pool.submit('a', rejected)
+            pool.submit('b', lambda: 'saved')
+            pool.submit('c', deferred)
+            pool.submit('d', lambda: PageOutcome('uncertain', 'HTTP 502'))
+            pool.submit('e', lambda: 'saved')
+            pool.finish()
+            journal.close()
+            self.assertEqual(pool.counts, {'rejected': 1, 'saved': 2, 'deferred': 1, 'uncertain': 1})
+            self.assertFalse(pool.stopped.is_set())
+            self.assertTrue(any('PAGES NEEDING ATTENTION (3)' in x for x in reports))
+            self.assertTrue(any('rejected: a' in x and 'filter 42' in x for x in reports))
+            self.assertTrue(any('deferred: c' in x for x in reports))
+            self.assertTrue(any('uncertain: d' in x for x in reports))
+            records = {r['title']: r for r in map(json.loads, path.read_text().splitlines())}
+            self.assertEqual(records['a']['status'], 'rejected')
+            self.assertEqual(records['a']['detail'], 'abusefilter-disallowed (filter 42)')
+            self.assertEqual(records['d']['status'], 'uncertain')
+            # A definite rejection does not require uncertain-outcome review.
+            # This run also contains an uncertain outcome, so resume must refuse.
+            with self.assertRaises(ValueError):
+                Journal(path, resume=True)
+            journal = Journal(path, resume=True, reviewed=True)
+            self.assertEqual(journal.saved, {'b', 'e'})
+            journal.close()
+
+    def test_stop_on_page_failure(self):
+        from concurrent_edit import PageRejected
+        from contextlib import redirect_stderr
+        from io import StringIO
+        pool = Pool(1, threading.Event(), lambda _: None, stop_on_page_failure=True)
+        def rejected():
+            raise PageRejected('protectedpage')
+        with redirect_stderr(StringIO()):
+            pool.submit('a', rejected)
+            with self.assertRaisesRegex(StopRun, 'stop-on-page-failure'):
+                pool.finish()
+        self.assertTrue(pool.stopped.is_set())
+        self.assertEqual(pool.counts, {'rejected': 1})
 
 
 if __name__ == '__main__':

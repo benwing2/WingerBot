@@ -2,6 +2,7 @@
 from concurrent.futures import FIRST_COMPLETED, ThreadPoolExecutor, wait
 from collections import deque, Counter, defaultdict
 from contextlib import contextmanager
+from dataclasses import dataclass
 from copy import copy
 from io import StringIO
 import threading
@@ -111,6 +112,60 @@ class DeferredRequest(StopRun):
     """Safe request exhausted its retries."""
 
 
+@dataclass(frozen=True)
+class PageOutcome:
+    status: str
+    detail: str
+
+
+class PageRejected(StopRun):
+    """An explicit, page-local API rejection; no edit was accepted."""
+
+    def __init__(self, code, *, status='rejected', filter_id=None):
+        self.status = status
+        self.detail = code + (f' (filter {filter_id})' if filter_id is not None else '')
+        super().__init__(self.detail)
+
+
+# Only these explicit, recognized conditions are page-local. Account blocks,
+# authentication/authorization failures, CAPTCHAs and unknown API errors
+# must still stop the run. Never try to circumvent a hard rejection.
+_PAGE_REJECTIONS = {
+    'abusefilter-disallowed', 'abusefilter-warning', 'protectedpage',
+    'protectedtitle', 'cascadeprotected', 'titleblacklist-forbidden',
+    'spamblacklist', 'filtered', 'contenttoobig',
+}
+_PAGE_CONFLICTS = {'editconflict', 'articleexists', 'pagedeleted', 'missingtitle'}
+_RETRY_REJECTIONS = {'maxlag', 'ratelimited', 'readonly', 'internal_api_error_ReadOnlyError'}
+_GLOBAL_REJECTIONS = {
+    'assertuserfailed', 'assertbotfailed', 'assertanonfailed', 'notloggedin',
+    'badtoken', 'blocked', 'autoblocked', 'writeapidenied', 'noapiwrite',
+    'noedit', 'noedit-anon', 'readapidenied', 'permissiondenied', 'captcha',
+}
+_TRANSIENT_API = {
+    'internal_api_error_DBConnectionError', 'internal_api_error_DBQueryError',
+    'internal_api_error_DBQueryTimeoutError', 'internal_api_error_DBUnexpectedError',
+    'lockmanager-fail-conflict',
+}
+_READ_ACTIONS = {'action=query', 'action=paraminfo', 'action=parse', 'action=expandtemplates'}
+_TRANSIENT_HTTP = {408, 429, 500, 502, 503, 504}
+_ATTENTION_STATUSES = {
+    'rejected', 'conflict', 'deferred', 'uncertain', 'uncertain-conflict',
+    'failed', 'cancelled', 'bot-excluded', 'skipped',
+}
+_STOP_ON_PAGE_STATUSES = _ATTENTION_STATUSES - {'cancelled', 'bot-excluded', 'skipped'}
+
+
+def abusefilter_id(error):
+    """Retain only a public numeric identifier, never raw API response text."""
+    metadata = error.get('abusefilter')
+    if isinstance(metadata, dict):
+        value = str(metadata.get('id', ''))
+        if re.fullmatch(r'[0-9]{1,12}', value):
+            return value
+    return None
+
+
 class Trace:
     def __init__(self, enabled=False):
         self.enabled = enabled
@@ -196,9 +251,12 @@ class Journal:
                 raise ValueError(f'{len(uncertain)} uncertain pages; inspect ledger and live revisions before --reviewed-uncertain')
         self.file = open(path, 'a' if resume else 'x', encoding='utf-8')
 
-    def record(self, title, status):
+    def record(self, title, status, detail=None):
+        record = {'title': title, 'status': status}
+        if detail:
+            record['detail'] = detail
         with self.lock:
-            self.file.write(json.dumps({'title': title, 'status': status}, ensure_ascii=False) + '\n')
+            self.file.write(json.dumps(record, ensure_ascii=False) + '\n')
             self.file.flush()
             os.fsync(self.file.fileno())
 
@@ -207,7 +265,8 @@ class Journal:
 
 
 class Sessions:
-    def __init__(self, original, stopped, metrics=None, trace_callback=None, max_requests=1):
+    def __init__(self, original, stopped, metrics=None, trace_callback=None, max_requests=1,
+                 retry_abusefilter_warnings=True):
         self.original = original
         self.metrics = metrics
         self.stopped = stopped
@@ -218,6 +277,7 @@ class Sessions:
         self.failures = deque()
         self.lock = threading.Lock()
         self.slots = threading.BoundedSemaphore(max_requests)
+        self.retry_abusefilter_warnings = retry_abusefilter_warnings
 
     def __getattr__(self, name):
         return getattr(self.original, name)
@@ -238,7 +298,7 @@ class Sessions:
             if self.stopped.is_set():
                 raise NotSent('Concurrent run stopped; request not sent')
             yield
-        except (AmbiguousEdit, DeferredRequest):
+        except (AmbiguousEdit, DeferredRequest, PageRejected):
             raise
         except BaseException:
             # Publish fatal failures before releasing capacity to another request.
@@ -246,6 +306,30 @@ class Sessions:
             raise
         finally:
             self.slots.release()
+
+    def note_transport_failure(self, kind):
+        # Include transport failures and transient HTTP responses. A site-wide
+        # outage should not become an endless stream of page-local failures.
+        with self.lock:
+            now = time.monotonic()
+            while self.failures and now - self.failures[0] > 180:
+                self.failures.popleft()
+            self.failures.append(now)
+            if len(self.failures) >= 4:
+                raise StopRun(f'Network circuit breaker: {kind}; inspect in-flight edits')
+
+    def cooldown(self, delay):
+        self.backoff.defer(delay)
+        if self.metrics is not None:
+            self.metrics.add('backoff requested', delay)
+
+    def warning_retry_message(self, error):
+        identifier = abusefilter_id(error)
+        detail = 'abusefilter-warning' + (f' (filter {identifier})' if identifier is not None else '')
+        title = getattr(local, 'title', '(page)')
+        message = f'RETRY {title}: {detail}; retrying the identical protected edit once'
+        self.trace(message)
+        print(message, file=output(sys.stderr, error=True), flush=True)
 
     def request(self, *args, **kwargs):
         if self.stopped.is_set():
@@ -268,12 +352,14 @@ class Sessions:
         try:
             operation = api_operation(args, kwargs)
             action = operation.split(",", 1)[0]
-            if getattr(local, 'processing_callback', False) and action not in {
-                'action=query', 'action=paraminfo', 'action=parse', 'action=expandtemplates',
-            }:
+            if getattr(local, 'processing_callback', False) and action not in _READ_ACTIONS:
                 raise StopRun(f'Unsupported API operation inside page callback: {action}; '
                               'return a text change instead of writing directly')
-            for attempt in range(5):
+            # Separate bounded budgets: two safe transport/read retries, four
+            # explicit server rejections and at most one warning acknowledgement.
+            transport_retries = rejection_retries = 0
+            warning_retried = False
+            while True:
                 with self.request_slot():
                     started = time.monotonic()
                     try:
@@ -283,25 +369,18 @@ class Sessions:
                     except requests.exceptions.RequestException as exc:
                         kind = type(exc).__name__
                         self.trace(f'HTTP failure {operation}: {kind}')
-                        # Count transport failures across all workers, including retries.
-                        with self.lock:
-                            now = time.monotonic()
-                            while self.failures and now - self.failures[0] > 180:
-                                self.failures.popleft()
-                            self.failures.append(now)
-                            trip = len(self.failures) >= 4
+                        self.note_transport_failure(kind)
                         safe = isinstance(exc, requests.exceptions.ConnectTimeout) or (
-                            action in {'action=query', 'action=paraminfo'} and isinstance(exc, (
+                            action in _READ_ACTIONS and isinstance(exc, (
                                 requests.exceptions.Timeout, requests.exceptions.ConnectionError)))
-                        if trip:
-                            raise StopRun(f'Network circuit breaker: {kind}; inspect in-flight edits') from exc
-                        if safe and attempt < 2:
-                            self.backoff.defer(5 * 2 ** attempt)
+                        if safe and transport_retries < 2:
+                            self.cooldown(5 * 2 ** transport_retries)
+                            transport_retries += 1
                             continue
                         if safe:
                             raise DeferredRequest(f'{operation}: {kind}; retries exhausted') from exc
                         if action == 'action=edit':
-                            self.backoff.defer(10)
+                            self.cooldown(10)
                             raise AmbiguousEdit(f'{operation}: {kind}') from exc
                         raise StopRun(f'{operation}: {kind}') from exc
                     finally:
@@ -309,28 +388,100 @@ class Sessions:
                             duration = time.monotonic()-started
                             self.metrics.add("HTTP request", duration)
                             self.metrics.add(f"HTTP API {operation}", duration)
+
+                    http_status = response.status_code
+                    header = response.headers.get('Retry-After')
                     try:
                         data = response.json()
                     except ValueError:
-                        raise StopRun('Non-JSON API response; edit outcome may be uncertain')
-                    if not isinstance(data, dict):
-                        raise StopRun('Unexpected API response')
-                    code = data.get('error', {}).get('code', '')
-                    header = response.headers.get('Retry-After')
-                    # Explicit MediaWiki rejection, with no edit result: safe to replay.
-                    if (code in {'maxlag', 'ratelimited'} and 'edit' not in data
-                            and response.status_code in {200, 429, 503} and attempt < 4):
-                        delay = retry_delay(header, attempt)
-                        self.backoff.defer(delay)
-                        if self.metrics is not None:
-                            self.metrics.add('backoff requested', delay)
-                        continue
-                    if response.status_code >= 400 or header:
-                        raise StopRun(f'HTTP {response.status_code} or Retry-After; stop and inspect')
-                    if code and code != 'editconflict':
+                        data = None
+                    valid_json = isinstance(data, dict)
+                    error = data.get('error', {}) if valid_json else {}
+                    if not isinstance(error, dict):
+                        error = {}
+                    code = error.get('code', '')
+                    if not isinstance(code, str) or (code and not re.fullmatch(r'[a-zA-Z0-9_-]{1,128}', code)):
+                        code = 'unknown'
+                    edit = data.get('edit') if valid_json else None
+                    if code in _GLOBAL_REJECTIONS:
                         raise StopRun(f'API error {code}; stop and inspect')
+                    if valid_json and 'error' in data and not code:
+                        raise StopRun('Malformed API error; stop and inspect')
+                    # A definite API rejection before an edit result is safe
+                    # to retry. Persistent server-wide rejections are fatal.
+                    if (code in _RETRY_REJECTIONS and 'edit' not in data
+                            and http_status in {200, 429, 503}):
+                        if rejection_retries >= 4:
+                            raise StopRun(f'API {code}: retries exhausted; stop and inspect server state')
+                        delay = retry_delay(header, rejection_retries)
+                        rejection_retries += 1
+                        self.trace(f'HTTP retry {operation}: {code}, cooldown {delay:.1f}s')
+                        self.cooldown(delay)
+                        continue
+
+                    # A gateway failure or a lost/malformed success response
+                    # does not prove a write was rejected. Read-only requests
+                    # can be retried; an edit must be reconciled instead.
+                    if (http_status in _TRANSIENT_HTTP or code in _TRANSIENT_API
+                            or (http_status == 200 and not valid_json)):
+                        kind = (f'API {code}' if code in _TRANSIENT_API else
+                                f'HTTP {http_status}' if http_status != 200 else 'non-JSON response')
+                        self.note_transport_failure(kind)
+                        if action in _READ_ACTIONS:
+                            if transport_retries >= 2:
+                                raise DeferredRequest(f'{operation}: {kind}; retries exhausted')
+                            self.cooldown(retry_delay(header, transport_retries))
+                            transport_retries += 1
+                            continue
+                        if action == 'action=edit':
+                            self.cooldown(max(10, retry_delay(header, 0)))
+                            raise AmbiguousEdit(f'{operation}: {kind}')
+                        raise StopRun(f'{operation}: {kind}; stop and inspect')
+
+                    if header:
+                        raise StopRun(f'HTTP {http_status} with unexpected Retry-After; stop and inspect')
+                    if action == 'action=edit' and valid_json and http_status in {200, 400, 403, 409}:
+                        # MediaWiki normally reports errors at top level. Some
+                        # edit failures are instead reported in edit.result.
+                        failure = isinstance(edit, dict) and edit.get('result') == 'Failure'
+                        if failure and not code:
+                            if 'spamblacklist' in edit:
+                                code = 'spamblacklist'
+                            else:
+                                nested_code = edit.get('code', '')
+                                if isinstance(nested_code, str) and re.fullmatch(r'[a-zA-Z0-9_-]{1,128}', nested_code):
+                                    code = nested_code
+                        if failure and 'captcha' in edit:
+                            raise StopRun('CAPTCHA required; stop and inspect')
+                        if ('edit' not in data or failure) and code:
+                            if code == 'abusefilter-warning':
+                                # Repeat only the exact same protected request,
+                                # at most once; never retry a disallowed edit.
+                                if self.retry_abusefilter_warnings and not warning_retried and http_status == 200:
+                                    warning_retried = True
+                                    self.warning_retry_message(error)
+                                    continue
+                                raise PageRejected(code, filter_id=abusefilter_id(error))
+                            if code in _PAGE_REJECTIONS:
+                                raise PageRejected(code, filter_id=abusefilter_id(error))
+                            if code in _PAGE_CONFLICTS:
+                                raise PageRejected(code, status='conflict')
+
+                    if http_status >= 400:
+                        raise StopRun(f'HTTP {http_status}; stop and inspect')
+                    if not valid_json:
+                        raise StopRun('Unexpected API response; stop and inspect')
+                    if code:
+                        raise StopRun(f'API error {code}; stop and inspect')
+                    if action == 'action=edit' and (not isinstance(edit, dict) or edit.get('result') != 'Success'):
+                        if isinstance(edit, dict) and edit.get('result') == 'Failure':
+                            # Unknown explicit failure might be an account or
+                            # permission problem; do not assume it is local.
+                            raise StopRun('Unknown edit failure; stop and inspect')
+                        self.cooldown(10)
+                        raise AmbiguousEdit('Missing or unexpected edit result')
                     return response
-        except (AmbiguousEdit, DeferredRequest):
+        except (AmbiguousEdit, DeferredRequest, PageRejected):
             raise
         except BaseException as exc:
             self.stopped.set()
@@ -358,7 +509,8 @@ def warmup_paraminfo(site, save):
 
 
 class Pool:
-    def __init__(self, workers, stopped, report, metrics=None, journal=None, trace_callback=None):
+    def __init__(self, workers, stopped, report, metrics=None, journal=None, trace_callback=None,
+                 stop_on_page_failure=False):
         self.journal = journal
         self.trace = trace_callback or Trace()
         self.metrics = metrics
@@ -370,6 +522,8 @@ class Pool:
         self.report = report
         self.seen = set()
         self.counts = Counter()
+        self.attention = []
+        self.stop_on_page_failure = stop_on_page_failure
         self.started = time.monotonic()
 
     def check_running(self):
@@ -414,7 +568,7 @@ class Pool:
         if not self.reserve(title):
             return
         result = self.run(prepare, title, time.monotonic(), preparing=True)
-        status, out, err, error = result
+        status, out, err, error, detail = result
         if callable(status) and error is None:
             self.pending[self.executor.submit(self.run, status, title, time.monotonic(),
                                              initial_output=(out, err))] = title
@@ -432,61 +586,83 @@ class Pool:
         local.err.write(initial_output[1])
         local.metrics = self.metrics
         local.trace = self.trace
+        local.title = title
+        detail = None
         try:
             if self.stopped.is_set():
-                return 'cancelled', *initial_output, None
+                return 'cancelled', *initial_output, None, 'not started'
             if self.journal and not preparing:
                 self.journal.record(title, "started")
             self.trace(f"{'Prepare' if preparing else 'Page'} start {title}")
             return_value = fn()
+            if isinstance(return_value, PageOutcome):
+                return_value, detail = return_value.status, return_value.detail
             handed_off = preparing and callable(return_value)
             self.trace(f"{'Prepare' if preparing else 'Page'} end {title}: "
                        f"{'ready-to-save' if handed_off else return_value}")
             if self.journal and not handed_off:
-                self.journal.record(title, return_value)
+                self.journal.record(title, return_value, detail)
             error = None
+        except PageRejected as exc:
+            return_value, detail, error = exc.status, exc.detail, exc if preparing else None
+            if preparing:
+                self.stopped.set()
+            local.err.write(f'NOT SAVED {title}: {detail}\n')
+            if self.journal:
+                try:
+                    self.journal.record(title, return_value, detail)
+                except Exception:
+                    self.stopped.set()
+                    raise
         except DeferredRequest as exc:
             # A serial callback may have partly updated accumulated state.
             # Do not continue with subsequent transformations in that case.
             return_value, error = 'deferred', exc if preparing else None
             if preparing:
                 self.stopped.set()
-            local.err.write(f'DEFERRED {title}: {exc}\n')
+            detail = str(exc)
+            local.err.write(f'DEFERRED {title}: {detail}\n')
             if self.journal:
                 try:
-                    self.journal.record(title, return_value)
+                    self.journal.record(title, return_value, detail)
                 except Exception:
                     self.stopped.set()
                     raise
         except NotSent:
-            return_value, error = 'cancelled', None
+            return_value, error, detail = 'cancelled', None, 'stopped during active page; inspect journal'
             # A cancellation can occur during reconciliation of an earlier write.
             if self.journal:
                 try:
-                    self.journal.record(title, 'failed-or-uncertain')
+                    self.journal.record(title, 'failed-or-uncertain', detail)
                 except Exception:
                     self.stopped.set()
                     raise
         except BaseException as exc:
             self.stopped.set()
             return_value, error = 'failed', exc
+            detail = str(exc) if isinstance(exc, StopRun) else type(exc).__name__
             if self.journal:
                 try:
-                    self.journal.record(title, 'failed-or-uncertain')
+                    self.journal.record(title, 'failed-or-uncertain', detail)
                 except Exception as journal_error:
                     error = journal_error
         finally:
             out, err = local.out.getvalue(), local.err.getvalue()
-            del local.out, local.err, local.metrics, local.trace
+            del local.out, local.err, local.metrics, local.trace, local.title
             if self.metrics is not None:
                 self.metrics.add('producer prepare' if preparing else 'page worker', time.monotonic() - started)
-        return return_value, out, err, error
+        if self.stop_on_page_failure and not callable(return_value) and return_value in _STOP_ON_PAGE_STATUSES:
+            self.stopped.set()
+            error = error or StopRun(f'Page outcome {return_value}; --stop-on-page-failure')
+        return return_value, out, err, error, detail
 
     def emit_result(self, title, result):
-        status, out, err, error = result
+        status, out, err, error, detail = result
         sys.stdout.write(out)
         sys.stderr.write(err)
         self.counts[status] += 1
+        if status in _ATTENTION_STATUSES:
+            self.attention.append((title, status, detail))
         if error:
             self.stopped.set()
             self.report(f'FAILED {title}: {error}; verify live state before retrying')
@@ -505,14 +681,14 @@ class Pool:
         for future in done:
             title = self.pending.pop(future)
             if future.cancelled():
-                self.counts['cancelled'] += 1
+                self.emit_result(title, ('cancelled', '', '', None, 'not started'))
                 continue
             try:
-                status, out, err, error = future.result()
+                status, out, err, error, detail = future.result()
             except BaseException as exc:
                 # For example, a journal write itself failed in Pool.run.
-                status, out, err, error = 'failed', '', '', exc
-            self.emit_result(title, (status, out, err, error))
+                status, out, err, error, detail = 'failed', '', '', exc, type(exc).__name__
+            self.emit_result(title, (status, out, err, error, detail))
             if error:
                 first_error = first_error or error
         if done:
@@ -550,10 +726,17 @@ class Pool:
                 self.report(f'Worker utilization: {100 * busy / capacity:.1f}%; '
                             f'HTTP request utilization: {100 * http / capacity:.1f}% '
                             f'({self.workers} slots)')
+        if self.attention:
+            self.report(f'PAGES NEEDING ATTENTION ({len(self.attention)}):')
+            for title, status, detail in self.attention:
+                self.report(f'  {status}: {title}' + (f' — {detail}' if detail else ''))
+            self.report('Check these pages and the edit journal before retrying; '
+                        'unsubmitted pages are not included.')
         if first_error and not abort:
             raise first_error
         if self.stopped.is_set() and not abort:
             raise StopRun("Concurrent run stopped; inspect journal")
+        return first_error
 
 
 def validate_arguments(args):
@@ -574,6 +757,9 @@ def validate_arguments(args):
             raise ValueError("--serial-process requires --jobs")
         if getattr(args, "resume_edits", False):
             raise ValueError("--serial-process cannot resume a journal: skipped callbacks may change accumulated state")
+    if jobs is None and (getattr(args, "skip_abusefilter_warnings", False)
+                         or getattr(args, "stop_on_page_failure", False)):
+        raise ValueError("Concurrent failure-handling options require --jobs")
     if getattr(args, "trace_concurrent", False) and jobs is None:
         raise ValueError("--trace-concurrent requires --jobs")
 
@@ -597,9 +783,11 @@ def editing(args, site, report):
     stopped = threading.Event()
     metrics = Metrics()
     tracer = Trace(getattr(args, "trace_concurrent", False))
-    sessions = Sessions(original, stopped, metrics, tracer, max_requests=args.jobs)
+    sessions = Sessions(original, stopped, metrics, tracer, max_requests=args.jobs,
+                        retry_abusefilter_warnings=not getattr(args, 'skip_abusefilter_warnings', False))
     journal = Journal(args.edit_journal, args.resume_edits, args.reviewed_uncertain) if args.edit_journal else None
-    pool = Pool(args.jobs, stopped, report, metrics, journal, tracer)
+    pool = Pool(args.jobs, stopped, report, metrics, journal, tracer,
+                stop_on_page_failure=getattr(args, 'stop_on_page_failure', False))
     http.session = sessions
     try:
         try:
@@ -611,8 +799,12 @@ def editing(args, site, report):
                 metrics.add('paraminfo warmup', time.monotonic() - started)
             tracer('Paraminfo warmup end')
             yield pool
-        except BaseException:
-            pool.finish(abort=True)
+        except BaseException as exc:
+            worker_error = pool.finish(abort=True)
+            # If a producer was cancelled by a fatal worker response, surface
+            # the real cause instead of just the later NotSent traceback.
+            if isinstance(exc, NotSent) and worker_error is not None:
+                raise worker_error from exc
             raise
         else:
             pool.finish()
@@ -630,6 +822,10 @@ def add_arguments(parser):
     parser.add_argument('--serial-process', action='store_true',
                         help='Run page transformations in input order on the main thread; overlap saves only')
     parser.add_argument('--edit-journal', help='New JSONL edit ledger (must not exist unless resuming)')
+    parser.add_argument('--skip-abusefilter-warnings', action='store_true',
+                        help='Skip warning-only filter rejections instead of acknowledging once')
+    parser.add_argument('--stop-on-page-failure', action='store_true',
+                        help='Stop after a rejected, conflicting, deferred or uncertain page')
     parser.add_argument('--resume-edits', action='store_true', help='Skip confirmed saves in ledger; same inputs only')
     parser.add_argument('--reviewed-uncertain', action='store_true', help='Allow revalidation of uncertain pages after manual review')
     parser.add_argument('--edit-preload', type=int, choices=range(1, 501), metavar='N',

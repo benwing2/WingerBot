@@ -406,6 +406,37 @@ class PushFindRegexTests(unittest.TestCase):
         self.assertEqual(len(pool.metrics.samples['producer prepare']), 4)
         self.assertEqual(len(pool.metrics.samples['page worker']), 3)
 
+    def test_page_local_failures_and_reconciliation_in_both_modes(self):
+        concurrent = self.blib.concurrent_edit
+        original_save = FakePage.save
+        def save(page, **kwargs):
+            title = page.title()
+            if title == 'blocked':
+                raise concurrent.PageRejected('protectedpage')
+            if title == 'uncertain':
+                raise concurrent.AmbiguousEdit('HTTP 502')
+            original_save(page, **kwargs)
+            if title == 'lost':
+                raise concurrent.AmbiguousEdit('ReadTimeout')
+
+        for serial in (False, True):
+            with self.subTest(serial=serial):
+                site = FakeSite(dict.fromkeys(('a', 'blocked', 'lost', 'uncertain', 'b'), 'old'))
+                flags = ['--pages', 'a,blocked,lost,uncertain,b', '--jobs', '2',
+                         '--edit-preload', '2', '--save']
+                if serial:
+                    flags.append('--serial-process')
+                with patch.object(FakePage, 'save', save):
+                    pool = self.run_driver(site, lambda p: ('new', 'test'), flags)
+                self.assertEqual(pool.counts, {'saved': 2, 'rejected': 1,
+                                               'recovered-saved': 1, 'uncertain': 1})
+                self.assertEqual(site.revisions,
+                    {'a': (2, 'new'), 'b': (2, 'new'), 'lost': (2, 'new'),
+                     'blocked': (1, 'old'), 'uncertain': (1, 'old')})
+                self.assertCountEqual(pool.attention, [
+                    ('blocked', 'rejected', 'protectedpage'),
+                    ('uncertain', 'uncertain', 'HTTP 502')])
+
     def test_serial_push_directives(self):
         site, pools, _, _ = self.run_push(
             [(1, 'a', 'old'), (2, 'b', 'old')],

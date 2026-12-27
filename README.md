@@ -393,8 +393,10 @@ Records contain a page title and status, e.g.:
 ```
 
 Other possible statuses include `unchanged-or-skipped`, `skipped`, `bot-excluded`,
-`conflict`, `deferred`, `recovered-saved`, `uncertain`, `uncertain-conflict` and
-`failed-or-uncertain`. Cancelled or unsubmitted pages may have no record.
+`conflict`, `rejected`, `deferred`, `recovered-saved`, `uncertain`, `uncertain-conflict` and
+`failed-or-uncertain`. Some failure records include an optional `detail` field with
+the reason (and, for abuse filters, the public filter ID when available). Older
+journals remain readable. Cancelled or unsubmitted pages may have no record.
 The final summary also counts failures, cancellations and previously saved pages.
 
 For non-serial independent transformations, resume by repeating the same command with `--resume-edits`. Confirmed saves and recovered matching text in the ledger
@@ -416,25 +418,52 @@ jq -s 'group_by(.title) | map(last) | .[] | select(.status != "saved" and .statu
 
 ## Backoff, failures and timeouts
 
-Workers share a cooldown when MediaWiki explicitly rejects a request with `maxlag` or
-`ratelimited` (and no edit result). Up to four retries use minimum delays of 5, 10, 20 and
-40 seconds, respecting a longer valid `Retry-After` up to 300 seconds.
-Connection timeouts and query or paraminfo transport timeouts/connection errors can be retried twice
-with shared delays of 5 and 10 seconds. Four transport failures in a rolling 180-second
-window stop the run, including failures during retries. Unexpected API/HTTP responses
-still stop the run. Already in-flight edits can finish.
+Concurrent mode distinguishes definite rejections from ambiguous writes:
 
-An ambiguous edit transport failure triggers a shared 10-second cooldown followed by
-retrieval of a fresh page object. If its text matches the intended replacement, the page
+- A MediaWiki `abusefilter-warning` receives at most one retry of the identical
+  revision-protected edit, with a diagnostic identifying the warning. This restores
+  the normal Pywikibot warning acknowledgement behavior with a retry limit. Use
+  `--skip-abusefilter-warnings` to skip these pages instead. A repeated warning,
+  a hard `abusefilter-disallowed`, page protection, or a recognized blacklist
+  rejection marks the page `rejected`; hard refusals are never retried.
+- Explicit revision conflicts (including deletion or creation since preload)
+  mark the page `conflict` without retrying a stale edit.
+- Explicit server rejections with `maxlag`, `ratelimited` or read-only mode
+  trigger a shared cooldown. Up to four retries use minimum delays of 5, 10, 20
+  and 40 seconds, respecting a longer valid `Retry-After` up to 300 seconds.
+  Exhaustion stops the run rather than continuing to burden the server.
+- Connection timeouts and read-only transient network or HTTP failures can
+  be retried twice, with shared delays of at least 5 and 10 seconds. Four
+  transport/transient server failures in a rolling 180-second window open a
+  circuit breaker and stop the run. Account blocks, authentication failures,
+  CAPTCHAs, unexpected API errors and other fatal conditions also stop the run.
+
+An ambiguous edit response (e.g. read timeout, gateway failure or missing edit
+result) triggers a shared cooldown of at least 10 seconds followed by retrieval
+of a fresh page object. If its text matches the intended replacement, the page
 is marked `recovered-saved` (this confirms the desired state, not authorship). If the
 original revision and text remain, the page is marked `uncertain`; if the live revision
 or text differs, it is marked `uncertain-conflict`. Neither case automatically replays
-the edit. A failed reconciliation query can also leave an uncertain result. Isolated
-uncertain pages are deferred while other pages continue. Exhausted safe retries on a
-worker produce `deferred`; exhausted preload retries stop the run. A circuit breaker
-or other fatal error can leave in-flight edits uncertain. Inspect the journal and live
-history before resuming. Cancellation during an active page is conservatively recorded
-as `failed-or-uncertain` because an earlier write might have been sent.
+the edit: the original request could still complete. A failed reconciliation query
+can also leave an uncertain result. Exhausted safe retries on a worker produce
+`deferred`; exhausted preload retries or serial callback read failures stop the run.
+
+By default, isolated rejected, conflicting, deferred and uncertain pages are
+reported and the remaining independent pages continue. The final
+`PAGES NEEDING ATTENTION` section lists these and other non-successful outcomes
+(e.g. cancelled tasks and bot-excluded pages); unsubmitted pages are not listed.
+A normally completed run can have these page failures and still exit successfully,
+so check the summary and journal, not just the exit status. Use
+`--stop-on-page-failure` for workflows where subsequent edits should not be
+attempted after a page has failed. This is not transactional: edits already in
+flight may finish, and ordered processing alone does not guarantee that one
+page's save completes before the next transformation.
+
+A circuit breaker or other fatal error can leave in-flight edits uncertain.
+Inspect the journal and live history before resuming. Cancellation during an
+active page is conservatively recorded as `failed-or-uncertain` because an earlier
+write might have been sent. Neither new command-line option changes the legacy
+path without `--jobs`.
 
 For slow pages, consider setting the following in `~/.pywikibot/user-config.py`:
 
