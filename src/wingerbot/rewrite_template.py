@@ -17,6 +17,8 @@ template_alias_to_canonical_for_rename = {}
 
 
 def rename_template_and_subpage(p, old_name, new_name):
+    if getattr(args, "jobs", None) is not None:
+        raise RuntimeError("Template page moves are not supported in concurrent mode")
     template_page = pywikibot.Page(site, "Template:%s" % old_name)
     rename_comment = args.comment
     if not rename_comment:
@@ -396,16 +398,22 @@ When renaming template references, if there are multiple templates in `-t`, ther
 `-t` will be given the same name, specified in `-n`).
 
 Alternatively, use `--direcfile` to specify pairs of templates to operate on and their new names, separated by ' ||| '.
+A third field of 'rewrite' changes references only; 'delete-all' changes references and lists old templates for
+possible deletion. The default 'rename' and 'delete-butfirst' directives perform actual page moves.
+
+Concurrent --jobs mode supports reference/parameter rewrites only (including 'rewrite' and 'delete-all' directives).
+Actual page moves via --rename-templates or moving directives require the legacy path without --jobs.
 
 If you specify `--rename-templates`, templates whose references are given new names will themselves be renamed prior to
 renaming their references (they are renamed first so that the template with the new name will already be in place when
 the references are renamed and the page saved). If an error occurs during renaming the template itself, its references
 will not be changed unless the template is among those given in `--ignore-rename-errors` (use the value 'all' to ignore
 all rename errors).""",
+    supports_concurrent_edits=True,
 )
 parser.add_argument("-t", "--template", help="Name of template; separate with a comma for multiple templates.")
 parser.add_argument("-n", "--new-name", help="New name of template; separate with a comma for multiple templates.")
-parser.add_argument("--direcfile", help="File containing pairs of templates to rename, separated by ' ||| '.")
+parser.add_argument("--direcfile", help="File containing OLD ||| NEW [||| rename|delete-butfirst|delete-all|rewrite]; rewrite and delete-all do not move pages.")
 parser.add_argument(
     "--rename-templates", help="Rename the templates whose references are being changed.", action="store_true"
 )
@@ -458,6 +466,19 @@ parser.add_argument("--comment-tag", help="Comment tag to use along with auto-ge
 parser.add_argument("--output-pages-to-delete", help="Output file containing templates to delete.")
 args = parser.parse_args()
 start, end = blib.parse_start_end(args.start, args.end)
+concurrent = args.jobs is not None
+if concurrent:
+    # These operations mutate wiki page identities and shared rename state.
+    # In particular, --serial-process still overlaps writes and cannot make
+    # a page move in the callback safe.
+    if args.rename_templates:
+        parser.error("--rename-templates moves wiki pages; omit --jobs for that operation. "
+                     "Use -t OLD -n NEW without --rename-templates to rewrite references only.")
+    if args.with_redirect or args.ignore_rename_errors:
+        parser.error("--with-redirect and --ignore-rename-errors apply to template page moves, "
+                     "which require the legacy path without --jobs")
+    if args.direcfile and (args.template or args.new_name):
+        parser.error("--direcfile cannot be combined with -t/--template or -n/--new-name in concurrent mode")
 
 
 def split_single_param(paramname: str) -> list[str] | None:
@@ -500,17 +521,29 @@ if args.direcfile:
     new_names: list[str] | None = []
     for index, line in blib.iter_items_from_file(args.direcfile):
         if " ||| " not in line:
+            if concurrent:
+                parser.error("Line %s: malformed --direcfile line; expected OLD ||| NEW [||| DIRECTIVE]" % index)
             msg("Line %s: WARNING: Saw bad line in --direcfile: %s" % (index, line))
             continue
         lineparts = line.split(" ||| ")
+        if concurrent and len(lineparts) not in (2, 3):
+            parser.error("Line %s: malformed --direcfile line; expected two or three fields" % index)
         if len(lineparts) == 3:
             frompages, topage, directive = lineparts
         else:
             frompages, topage = lineparts
             directive = "rename"
+        if concurrent and directive not in ("rewrite", "delete-all"):
+            if directive in ("rename", "delete-butfirst"):
+                parser.error("Line %s: --direcfile directive %r moves wiki pages; omit --jobs, "
+                             "or explicitly use 'rewrite' or 'delete-all' for reference-only changes "
+                             "to an existing destination" % (index, directive))
+            parser.error("Line %s: unrecognized --direcfile directive %r" % (index, directive))
         frompages = re.sub("(^|,)Template:", r"\1", frompages)
         frompages = blib.split_arg(frompages)
         topage = re.sub("^Template:", "", topage)
+        if concurrent and (not frompages or any(not name.strip() for name in frompages) or not topage.strip()):
+            parser.error("Line %s: empty template name in --direcfile" % index)
         first_from = None
         for frompage in frompages:
             templates.append(frompage)
@@ -528,6 +561,8 @@ if args.direcfile:
                     template_alias_to_canonical_for_rename[frompage] = first_from
             elif directive == "rename":
                 templates_to_rename.add(frompage)
+            elif directive == "rewrite":
+                pass  # Rewrite references only; do not move or list for deletion.
             else:
                 msg("Line %s: WARNING: Unrecognized directive in --direcfile: %s" % (index, line))
                 break
@@ -548,8 +583,22 @@ else:
     if args.rename_templates:
         templates_to_rename = set(templates)
 
+if concurrent and not templates:
+    parser.error("No templates specified to process")
 if new_names:
-    template_to_new_name_dict = dict(zip(templates, new_names))
+    if concurrent:
+        # A conflicting mapping would silently use the last target and could
+        # introduce unintended edits across a large live run.
+        for old_name, new_name in zip(templates, new_names):
+            if not old_name.strip() or not new_name.strip():
+                parser.error("Empty old or new template name")
+            if old_name in template_to_new_name_dict and template_to_new_name_dict[old_name] != new_name:
+                parser.error("Conflicting new names for template %s" % old_name)
+            template_to_new_name_dict[old_name] = new_name
+    else:
+        template_to_new_name_dict = dict(zip(templates, new_names))
+if concurrent and templates_to_rename:
+    parser.error("Concurrent mode cannot move template pages")
 recognized_params = split_single_param("recognized_params")
 
 ignore_rename_errors = split_single_param("ignore_rename_errors")
@@ -609,6 +658,9 @@ if templates_to_rename:
 if output_pages_to_delete:
     if templates_to_rename:
         msg("")
+    if concurrent:
+        msg("WARNING: Deletion candidates only; check the edit summary and remaining live references "
+            "before deleting any template. No pages have been deleted by this script.")
     msg("The following pages need to be deleted:")
     for page in output_pages_to_delete:
         msg(page)

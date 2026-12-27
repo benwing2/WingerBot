@@ -824,6 +824,7 @@ def references(
     filter_redirects=False,
     include_page=False,
     templates_first=False,
+    after_template_refs=None,
 ):
     if isinstance(page, str):
         page = Page(site, page)
@@ -850,8 +851,15 @@ def references(
         )
     if include_page:
         initial_items.append(page)
-    pageiter = itertools.chain(initial_items, rest_pageiter)
-    for i, current in iter_items(pageiter, start, end):
+    def ordered_items():
+        yield from initial_items
+        # Wait before even enumerating ordinary backlinks: rewriting a
+        # template's own text can change which pages are its indirect users.
+        if templates_first and after_template_refs is not None:
+            after_template_refs()
+        yield from rest_pageiter
+
+    for i, current in iter_items(ordered_items(), start, end):
         yield i, current
 
 
@@ -1851,6 +1859,22 @@ def _do_pagefile_cats_refs(
         ):
             dispatch_page(index, page, preloaded=True)
 
+    def ordered_references(*pos, **kwargs):
+        if edit_pool is None or not kwargs.get("templates_first"):
+            yield from references(*pos, **kwargs)
+            return
+
+        def barrier():
+            flush_preload()
+            edit_pool.drain()
+
+        # A previous source may have left pending edits. Finish them before
+        # enumerating a new template-first reference source.
+        barrier()
+        yield from references(*pos, **kwargs, after_template_refs=barrier)
+        # Preserve the sequential ordering between separate reference sources.
+        barrier()
+
     def dispatch_page(index, page, preloaded=False):
         pagetitle = page.title()
 
@@ -2035,14 +2059,14 @@ def _do_pagefile_cats_refs(
         if args.refs:
             for ref in split_arg(args.refs):
                 # We don't use ref_namespaces here because the user might not want it.
-                for index, page in references(
+                for index, page in ordered_references(
                     ref, start, end, namespaces=args_ref_namespaces, templates_first=templates_first
                 ):
                     process_pywikibot_page(index, page)
         if args.pages_and_refs:
             for page_and_ref in split_arg(args.pages_and_refs):
                 # We don't use ref_namespaces here because the user might not want it.
-                for index, page in references(
+                for index, page in ordered_references(
                     page_and_ref,
                     start,
                     end,
@@ -2074,7 +2098,7 @@ def _do_pagefile_cats_refs(
                             process_pywikibot_page(index2, subcat, no_check_seen=True)
                     if args.do_specials_refs:
                         # We don't use ref_namespaces here because the user might not want it.
-                        for index2, page2 in references(
+                        for index2, page2 in ordered_references(
                             title, namespaces=args_ref_namespaces, templates_first=templates_first
                         ):
                             process_pywikibot_page(index2, page2)
@@ -2122,7 +2146,7 @@ def _do_pagefile_cats_refs(
             ):
                 process_pywikibot_page(index, page, no_check_seen=True)
         for ref in default_refs:
-            for index, page in references(ref, start, end, namespaces=ref_namespaces, templates_first=templates_first):
+            for index, page in ordered_references(ref, start, end, namespaces=ref_namespaces, templates_first=templates_first):
                 process_pywikibot_page(index, page)
 
     flush_preload()

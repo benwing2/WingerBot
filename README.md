@@ -252,8 +252,8 @@ Omit `--preload` to use ordinary individual reads.
 
 ## Experimental concurrent editing
 
-Both push scripts, `remove_ux_inline.py`, and the first batch of ordinary
-transformation scripts support `--jobs N` (1–3). Omitting it retains the legacy execution path;
+Both push scripts, `remove_ux_inline.py`, `rewrite_template.py` (reference-only modes),
+and the first batch of ordinary transformation scripts support `--jobs N` (1–3). Omitting it retains the legacy execution path;
 `--jobs 1` explicitly selects the new sequential path, while 2 or 3 permits simultaneous
 page processing and saving. Other scripts do not automatically support concurrent editing
 just because they use the common argument parser. Developers can opt in an audited script
@@ -269,7 +269,9 @@ Do not retain or mutate Page objects after a callback returns. In callback code,
 concurrent Pywikibot HTTP wrapper rejects API operations other than query, paraminfo,
 parse and expandtemplates. This is a safeguard, not a sandbox: it cannot prevent writes
 through another HTTP client or a separately spawned thread. Scripts with direct or
-nested saves, moves, deletes, or other mutations must not opt in.
+nested saves, moves, deletes, or other mutations must not opt in for modes that
+execute those operations. If a script also has pure reference/text transformation
+modes, explicitly reject the unsafe options before starting the concurrent driver.
 
 The new path is currently restricted to Pywikibot 11.10.0 and an existing cookie-based
 login (not OAuth). Log in normally before using it. It uses separate HTTP sessions for
@@ -342,6 +344,65 @@ slow, though larger batches may reduce the number of query requests. Network fai
 have occurred during testing; do not treat the feature as fully reliable for unattended
 editing yet.
 
+## Concurrent template-reference rewriting
+
+`rewrite_template.py` supports `--jobs` and `--edit-preload` for its ordinary
+reference and parameter transformations (including filters, recognized-parameter
+checks, renaming, additions, removals and numeric insertions). It reads the options
+once, and callbacks do not mutate shared rename state in these modes. A preview
+of converting existing invocations of `uxi` to the already existing `ux` template:
+
+```sh
+uv run src/wingerbot/rewrite_template.py -t uxi -n ux \
+    --jobs 3 --edit-preload 50 --diff 1 100
+```
+
+Once reviewed, run the desired selection with `--save`. For a stable input list
+and resumable run, use an explicit `--pagefile` plus `--edit-journal` with the
+same template and transformation options. Live reference lists can change as
+pages are rewritten, so numeric ranges on such lists need not select the same
+titles on a later run.
+
+**Renaming references is not moving the template page.** The `-n` option changes
+invocations. Do not give `--rename-templates` when the new template already exists.
+Physical moves (including documentation and talk-page moves) continue to require
+the legacy path without `--jobs`. `--serial-process` is not sufficient to make
+these moves safe because saves can still be in flight.
+
+Directive files may be used in concurrent mode if every directive is reference-only.
+An explicit third field determines the operation:
+
+| Directive | Reference rewrite | Actual template page move | Concurrent support |
+|---|---|---|---|
+| `rewrite` (new) | Yes | No | Yes |
+| `delete-all` | Yes | No; lists old templates as deletion candidates | Yes |
+| `rename` (also the two-field default) | Yes | Yes | No |
+| `delete-butfirst` | Yes | Yes, first old template | No |
+
+For example, a reference-only directive file can contain:
+
+```text
+uxi ||| ux ||| rewrite
+Old alias 1,Old alias 2 ||| Existing template ||| delete-all
+```
+
+Verify that the destination templates exist before such rewrites. A malformed or
+moving directive, or conflicting mappings for one old name, is rejected before any
+concurrent saves. `--output-pages-to-delete` still records the planned deletion
+candidates, **not** evidence that all references were successfully updated. Check
+the result summary and remaining live references before deleting any template.
+
+For reference sources, the script defaults to template-first traversal. Concurrent
+editing now flushes and waits for all pending template-reference edits before
+enumerating ordinary backlinks of that source, and waits for that reference source
+to finish before proceeding to the next. This barrier applies to concurrent
+reference traversal with `templates_first` or `--templates-first`, not arbitrary
+explicit page lists. It preserves the phases without serializing every individual
+save. A page-local failure still does not stop unrelated edits by default; use
+`--stop-on-page-failure` if completing the template-phase edits is a prerequisite
+for continuing. If an explicit pagefile has a genuine template-before-entry dependency,
+process those selections as separate runs.
+
 ## Serial transformations with concurrent saves
 
 Use `--serial-process` with `--jobs` if the page callback updates shared counters,
@@ -358,7 +419,8 @@ The first repository-wide rollout opts 347 common-driver transformation scripts
 (including `rewrite.py`, `clean_etym_text.py` and `templatize_place.py`)
 into this serial-only mode. For these scripts, `--jobs 3` automatically uses
 serial transformations and concurrent saves; passing `--serial-process` is optional.
-The two push scripts and `remove_ux_inline.py` retain the choice of processing mode.
+The two push scripts, `remove_ux_inline.py`, and the reference-only modes of
+`rewrite_template.py` retain the choice of processing mode.
 Check a script's `--help` for `--jobs` before using concurrent editing.
 The other scripts have not automatically been enabled: direct wiki access,
 custom drivers and other operation types require separate review.

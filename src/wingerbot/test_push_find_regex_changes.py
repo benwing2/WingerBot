@@ -12,6 +12,7 @@ from threading import Event, Lock, current_thread, main_thread
 from types import ModuleType, SimpleNamespace
 from unittest.mock import patch
 import importlib
+import re
 import sys
 import unittest
 
@@ -113,6 +114,64 @@ class FakePage:
             self.site.revisions[self._title] = ((current[0] + 1) if current else 1, self.text)
 
 
+class SimpleTemplate:
+    """Test-only stand-in for flat templates if mwparserfromhell is absent."""
+    def __init__(self, contents):
+        fields = contents.split('|')
+        self.name = fields[0]
+        self.params = []
+        positional = 0
+        for field in fields[1:]:
+            if '=' in field:
+                name, value = field.split('=', 1)
+                showkey = True
+            else:
+                positional += 1
+                name, value, showkey = str(positional), field, False
+            self.params.append(SimpleNamespace(name=name, value=value, showkey=showkey))
+
+    def has(self, name):
+        return any(str(p.name).strip() == name for p in self.params)
+
+    def get(self, name):
+        return next(p for p in self.params if str(p.name).strip() == name)
+
+    def remove(self, name):
+        self.params = [p for p in self.params if str(p.name).strip() != name]
+
+    def add(self, name, value, before=None, after=None, **kwargs):
+        if self.has(name):
+            self.get(name).value = value
+            return
+        p = SimpleNamespace(name=name, value=value, showkey=True)
+        if before is not None:
+            self.params.insert(self.params.index(self.get(before)), p)
+        elif after is not None:
+            self.params.insert(self.params.index(self.get(after)) + 1, p)
+        else:
+            self.params.append(p)
+
+    def __str__(self):
+        return '{{' + self.name + ''.join('|' + ((str(p.name) + '=') if p.showkey else '') +
+            str(p.value) for p in self.params) + '}}'
+
+
+class SimpleWikicode:
+    def __init__(self, text):
+        self.parts = []
+        last = 0
+        for m in re.finditer(r'\{\{([^{}]*)\}\}', text):
+            self.parts.extend([text[last:m.start()], SimpleTemplate(m.group(1))])
+            last = m.end()
+        self.parts.append(text[last:])
+
+    def filter_templates(self):
+        return [part for part in self.parts if isinstance(part, SimpleTemplate)]
+
+    def __str__(self):
+        return ''.join(map(str, self.parts))
+
+
 class PushFindRegexTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
@@ -126,13 +185,18 @@ class PushFindRegexTests(unittest.TestCase):
         pywikibot.output = lambda _: None
         pywikibot.exceptions = SimpleNamespace(NoPageError=NoPageError, EditConflictError=EditConflictError)
         modules = {'wingerbot': package, 'pywikibot': pywikibot}
-        for name in ('mwparserfromhell', 'mwparserfromhell.nodes',
-                     'mwparserfromhell.nodes.extras', 'mwparserfromhell.wikicode'):
-            modules[name] = ModuleType(name)
-        for name, attr in (('mwparserfromhell.nodes', 'Template'),
-                           ('mwparserfromhell.nodes.extras', 'Parameter'),
-                           ('mwparserfromhell.wikicode', 'Wikicode')):
-            setattr(modules[name], attr, type(attr, (), {}))
+        try:
+            importlib.import_module('mwparserfromhell')
+            cls.real_wikitext_parser = True
+        except ImportError:
+            cls.real_wikitext_parser = False
+            for name in ('mwparserfromhell', 'mwparserfromhell.nodes',
+                         'mwparserfromhell.nodes.extras', 'mwparserfromhell.wikicode'):
+                modules[name] = ModuleType(name)
+            for name, attr in (('mwparserfromhell.nodes', 'Template'),
+                               ('mwparserfromhell.nodes.extras', 'Parameter'),
+                               ('mwparserfromhell.wikicode', 'Wikicode')):
+                setattr(modules[name], attr, type(attr, (), {}))
         # Restoring sys.modules after this class leaves other test suites alone.
         patcher = patch.dict(sys.modules, modules)
         patcher.start()
@@ -703,6 +767,204 @@ class PushFindRegexTests(unittest.TestCase):
                 ['--jobs', '2', '--save', '--edit-journal', 'j', '--resume-edits']))
 
 
+
+    def run_rewrite_template(self, site, flags, *, journal=None, rename=None):
+        """Exercise the command's real parsing, callback and live editing driver."""
+        import runpy
+        from contextlib import nullcontext
+        concurrent = self.blib.concurrent_edit
+        pools = []
+        rename_module = ModuleType('wingerbot.rename')
+        rename_module.rename_page = rename or (lambda *args: self.fail('unexpected page move'))
+        @contextmanager
+        def editing(args, site, report):
+            pool = concurrent.Pool(args.jobs, Event(), report, concurrent.Metrics(), journal=journal,
+                                   stop_on_page_failure=args.stop_on_page_failure)
+            pools.append(pool)
+            try:
+                yield pool
+            except BaseException:
+                pool.finish(abort=True)
+                raise
+            else:
+                pool.finish()
+
+        path = Path(__file__).resolve().parent / 'rewrite_template.py'
+        parse_context = nullcontext() if self.real_wikitext_parser else patch.object(
+            self.blib, 'parse_text', SimpleWikicode)
+        with redirect_stdout(StringIO()) as out, redirect_stderr(StringIO()) as err, \
+                patch.object(self.blib, 'site', site), patch.object(concurrent, 'editing', editing), \
+                patch.dict(sys.modules, {'wingerbot.rename': rename_module}), parse_context, \
+                patch.object(sys, 'argv', [str(path), *flags]):
+            try:
+                result = runpy.run_path(str(path), run_name='__main__')
+            except SystemExit:
+                # Provide argparse's diagnostic to the test while retaining
+                # the normal nonzero command exit.
+                self.last_rewrite_error = err.getvalue()
+                raise
+        return result, pools, out.getvalue()
+
+    def test_rewrite_template_concurrent_invocations_and_parameters(self):
+        from threading import Barrier
+        texts = {'a': '# {{uxi|en|one|inline=1}}', 'b': '# {{uxa|en|two|inline=1}}',
+                 'c': '# {{ux|en|three}}', 'd': '# {{uxi|en|four}}'}
+        flags = ['-t', 'uxi,uxa', '-n', 'ux', '--remove', 'inline', '--filter', 'inline=1',
+                 '--pages', 'a,b,c,d', '--save']
+        legacy = FakeSite(texts)
+        self.run_rewrite_template(legacy, flags)
+        site = FakeSite(texts)
+        original_save = FakePage.save
+        barrier = Barrier(2, timeout=5)
+        def save(page, **kwargs):
+            self.assertIsNot(current_thread(), main_thread())
+            barrier.wait()
+            original_save(page, **kwargs)
+        with patch.object(FakePage, 'save', save):
+            _, pools, _ = self.run_rewrite_template(site, flags + ['--jobs', '2', '--edit-preload', '2'])
+        self.assertEqual(site.revisions, legacy.revisions)
+        self.assertEqual(site.revisions['a'], (2, '# {{ux|en|one}}'))
+        self.assertEqual(site.revisions['b'], (2, '# {{ux|en|two}}'))
+        self.assertEqual(pools[0].counts, {'saved': 2, 'unchanged-or-skipped': 2})
+        self.assertTrue(all(kwargs['baserevid'] == 1 and kwargs['nocreate']
+                            for _, _, kwargs in site.saves))
+
+    def test_rewrite_template_directive_reference_only_and_delete_candidates(self):
+        with TemporaryDirectory() as directory:
+            path = Path(directory) / 'directives'
+            deletion_path = Path(directory) / 'candidate-deletions'
+            path.write_text('uxi ||| ux ||| rewrite\nTemplate:uxa ||| Template:ux ||| delete-all\n',
+                            encoding='utf-8')
+            site = FakeSite({'a': '{{uxi|en|one}} {{uxa|en|two}}'})
+            _, pools, out = self.run_rewrite_template(site,
+                ['--direcfile', str(path), '--pages', 'a', '--jobs', '2', '--edit-preload', '10',
+                 '--save', '--output-pages-to-delete', str(deletion_path)])
+            self.assertEqual(site.revisions['a'], (2, '{{ux|en|one}} {{ux|en|two}}'))
+            self.assertEqual(pools[0].counts, {'saved': 1})
+            self.assertEqual(deletion_path.read_text(encoding='utf-8'), 'Template:uxa\n')
+            self.assertIn('Deletion candidates only', out)
+
+    def test_rewrite_template_moving_modes_rejected_before_editing(self):
+        site = FakeSite({'a': '{{uxi|en|one}}'})
+        for more in ([], ['--serial-process']):
+            with self.subTest(flags=more), self.assertRaises(SystemExit) as cm:
+                self.run_rewrite_template(site, ['-t', 'uxi', '-n', 'ux', '--rename-templates',
+                                                 '--pages', 'a', '--save', '--jobs', '2', *more])
+            self.assertEqual(cm.exception.code, 2)
+            self.assertIn('--rename-templates moves wiki pages', self.last_rewrite_error)
+        with TemporaryDirectory() as directory:
+            path = Path(directory) / 'directives'
+            for move in ('uxi ||| ux', 'uxi ||| ux ||| rename', 'uxi,uxa ||| ux ||| delete-butfirst'):
+                with self.subTest(move=move), self.assertRaises(SystemExit) as cm:
+                    path.write_text('unrelated ||| target ||| rewrite\n' + move + '\n', encoding='utf-8')
+                    self.run_rewrite_template(site, ['--direcfile', str(path), '--pages', 'a',
+                                                     '--save', '--jobs', '2'])
+                self.assertEqual(cm.exception.code, 2)
+                self.assertIn('moves wiki pages', self.last_rewrite_error)
+        self.assertEqual(site.saves, [])
+        self.assertEqual(site.preloads, [])
+
+    def test_rewrite_template_conflicting_mapping_rejected(self):
+        site = FakeSite({'a': '{{uxi|en|one}}'})
+        with TemporaryDirectory() as directory:
+            path = Path(directory) / 'directives'
+            path.write_text('uxi ||| ux ||| rewrite\nuxi ||| other ||| rewrite\n', encoding='utf-8')
+            with self.assertRaises(SystemExit):
+                self.run_rewrite_template(site, ['--direcfile', str(path), '--pages', 'a',
+                                                 '--save', '--jobs', '2'])
+            self.assertIn('Conflicting new names', self.last_rewrite_error)
+        self.assertFalse(site.saves)
+
+    def test_rewrite_template_move_legacy_path_remains_available(self):
+        site = FakeSite({'a': '{{old|one}}', 'Template:old': 'source'})
+        moves = []
+        def rename(p, title, comment):
+            moves.append((p.title, title))
+            return True
+        self.run_rewrite_template(site,
+            ['-t', 'old', '-n', 'new', '--rename-templates', '--pages', 'a', '--save'],
+            rename=rename)
+        self.assertEqual(moves, [('Template:old', 'Template:new')])
+        self.assertEqual(site.revisions['a'], (2, '{{new|one}}'))
+
+    def test_rewrite_template_refs_wait_for_template_saves_and_next_source(self):
+        for flags in ([], ['--edit-preload', '3']):
+            with self.subTest(flags=flags):
+                site = FakeSite({'Template:wrapper': '{{uxi|en|one}} {{uxa|en|two}}',
+                                 'a': '{{uxi|en|word}} {{uxa|en|example}}',
+                                 'b': '{{uxa|en|last}}'})
+                order = []
+                def refs(page, *, namespaces, **kwargs):
+                    if page.title() == 'Template:uxi':
+                        if namespaces == ['Template']:
+                            yield FakePage(site, 'Template:wrapper')
+                        else:
+                            # The wrapper must be saved before the ordinary
+                            # backlinks are even enumerated.
+                            self.assertEqual(site.revisions['Template:wrapper'][0], 2)
+                            order.append('ordinary uxi')
+                            yield FakePage(site, 'a')
+                    elif page.title() == 'Template:uxa':
+                        self.assertEqual(site.revisions['a'][0], 2)
+                        if namespaces == ['Template']:
+                            yield FakePage(site, 'Template:wrapper')
+                        else:
+                            order.append('ordinary uxa')
+                            yield FakePage(site, 'a')
+                            yield FakePage(site, 'b')
+                with patch.object(FakePage, 'getReferences', refs, create=True):
+                    _, pools, out = self.run_rewrite_template(site,
+                        ['-t', 'uxi,uxa', '-n', 'ux', '--jobs', '2', '--save', *flags])
+                self.assertEqual(order, ['ordinary uxi', 'ordinary uxa'])
+                self.assertEqual([title for title, _, _ in site.saves], ['Template:wrapper', 'a', 'b'])
+                self.assertEqual(pools[0].counts, {'saved': 3})
+                self.assertIn('Page 1 Template:wrapper:', out)
+                self.assertIn('Page 2 a:', out)
+                self.assertIn('Page 3 b:', out)
+                if flags:
+                    self.assertEqual(site.preloads, [(('Template:wrapper',), 3, True),
+                                                      (('a',), 3, True), (('b',), 3, True)])
+
+    def test_rewrite_template_dry_run_and_serial_process(self):
+        site = FakeSite({'a': '{{uxi|en|one}}', 'b': '{{ux|en|two}}'})
+        _, pools, out = self.run_rewrite_template(site,
+            ['-t', 'uxi', '-n', 'ux', '--pages', 'a,b', '--jobs', '2',
+             '--serial-process', '--edit-preload', '2', '--diff'])
+        self.assertEqual(site.saves, [])
+        self.assertEqual(site.preloads, [(('a', 'b'), 2, True)])
+        self.assertEqual(pools[0].counts, {'would-save': 1, 'unchanged-or-skipped': 1})
+        self.assertIn('Would save', out)
+
+    def test_rewrite_template_barrier_respects_stop_on_page_failure(self):
+        concurrent = self.blib.concurrent_edit
+        site = FakeSite({'Template:wrapper': '{{uxi|en|one}}', 'a': '{{uxi|en|one}}'})
+        ordinary_queried = []
+        def refs(page, *, namespaces, **kwargs):
+            if namespaces == ['Template']:
+                yield FakePage(site, 'Template:wrapper')
+            else:
+                ordinary_queried.append(True)
+                yield FakePage(site, 'a')
+        def save(page, **kwargs):
+            raise concurrent.PageRejected('protectedpage')
+        with patch.object(FakePage, 'getReferences', refs, create=True), patch.object(FakePage, 'save', save):
+            with self.assertRaises(concurrent.StopRun):
+                self.run_rewrite_template(site,
+                    ['-t', 'uxi', '-n', 'ux', '--jobs', '2', '--edit-preload', '10',
+                     '--save', '--stop-on-page-failure'])
+        self.assertEqual(ordinary_queried, [])
+        self.assertEqual(site.saves, [])
+
+    def test_rewrite_template_resume_skips_confirmed_before_preloading(self):
+        with self.resume_journal([('a', 'saved')]) as journal:
+            site = FakeSite({'a': '{{uxi|en|one}}', 'b': '{{uxi|en|two}}'})
+            _, pools, _ = self.run_rewrite_template(site,
+                ['-t', 'uxi', '-n', 'ux', '--pages', 'a,b', '--jobs', '2', '--edit-preload', '10',
+                 '--save'], journal=journal)
+        self.assertEqual(site.preloads, [(('b',), 10, True)])
+        self.assertEqual(pools[0].counts, {'saved': 1, 'resumed-saved': 1})
+        self.assertEqual(site.revisions['a'], (1, '{{uxi|en|one}}'))
+        self.assertEqual(site.revisions['b'], (2, '{{ux|en|two}}'))
 
     def run_migrated_script(self, script, site, flags):
         """Execute a real opted-in command, replacing only live wiki access."""

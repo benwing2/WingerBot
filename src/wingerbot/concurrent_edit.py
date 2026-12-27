@@ -835,6 +835,16 @@ class Pool:
         if first_error:
             raise first_error
 
+    def drain(self):
+        """Wait for all submitted work without closing the worker pool."""
+        if self.pending:
+            self.trace(f'Barrier start: {len(self.pending)} outstanding page tasks')
+            while self.pending:
+                self.collect()
+                self.check_running()
+            self.trace('Barrier end')
+        self.check_running()
+
     def finish(self, abort=False):
         first_error = None
         if abort:
