@@ -443,11 +443,13 @@ class PushFindRegexTests(unittest.TestCase):
             '--jobs', '--edit-preload', '--edit-journal', '--serial-process',
             '--trace-concurrent', '--resume-edits', '--reviewed-uncertain',
             '--confirmed-saved', '--skip-abusefilter-warnings', '--stop-on-page-failure',
+            '--stats-interval', '--client-throttle',
         )
         expected = dict(
             jobs=None, edit_preload=None, serial_process=False, trace_concurrent=False,
             edit_journal=None, resume_edits=False, reviewed_uncertain=False,
             confirmed_saved=None, skip_abusefilter_warnings=False, stop_on_page_failure=False,
+            stats_interval=None, client_throttle=None,
             stdin=False, find_regex=False, begin_end=False, only_lang=None,
             find_regex_output=False, prefix_pages='-', prefix_namespace=None,
             no_track_seen=False, allow_page_creation=False, preload=None,
@@ -474,7 +476,8 @@ class PushFindRegexTests(unittest.TestCase):
                                           ['--edit-journal', 'journal'], ['--trace-concurrent'],
                                           ['--serial-process'], ['--resume-edits'],
                                           ['--reviewed-uncertain'], ['--confirmed-saved', 'a'],
-                                          ['--skip-abusefilter-warnings'], ['--stop-on-page-failure']):
+                                          ['--skip-abusefilter-warnings'], ['--stop-on-page-failure'],
+                                          ['--stats-interval', '15'], ['--client-throttle', '0']):
                                 with self.assertRaises(SystemExit):
                                     parser.parse_args(flags)
                     with redirect_stderr(StringIO()), self.assertRaises(SystemExit):

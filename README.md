@@ -617,6 +617,7 @@ median, 95th percentile (`p95`, nearest rank), and maximum (`max`).
 | `HTTP request` | All instrumented HTTP attempts, including failed attempts |
 | `HTTP API action=...` | Same attempts grouped by API operation and selected property names |
 | `HTTP slot wait` | Time waiting to acquire the shared HTTP semaphore (excludes cooldown waits) |
+| `Pywikibot read throttle` / `Pywikibot write throttle` | Time inside the shared site's Pywikibot throttle, including lock acquisition and any sleep, before entering the HTTP wrapper |
 | `paraminfo warmup` | Time to warm the common Pywikibot API parameter metadata |
 | `preload batch` | Time to retrieve and validate each editing batch, including HTTP slot waits and continuation |
 | `page queue` | Time from submission until a worker starts the task (started tasks only) |
@@ -637,7 +638,31 @@ page-worker time divided by elapsed time times the number of workers. HTTP reque
 utilization uses cumulative HTTP attempt time and the same denominator (including producer
 requests); it measures time spent in requests, not time spent holding slots during
 cooldowns or waiting for Pywikibot's throttle. A long tail at the end of a run can lower
-both measures.
+both measures. The final worker-throttle percentage counts only throttling inside
+worker tasks, not producer-side preloading or serial preparation. The startup
+message reports the effective read/write throttle, including any pending server
+delay and Pywikibot's process-multiplicity factor.
+
+Concurrent runs also report progress to stderr every 60 seconds. Use
+`--stats-interval SECONDS` to change the interval, or `--stats-interval 0`
+to disable intermediate reports. Each line shows cumulative collected page
+outcomes, interval and overall save rates (excluding journal-confirmed skips),
+interval result and HTTP request rates, worker and HTTP utilization, average
+edit latency, mean read/write throttle waits, and new retries/backoffs. Interval
+utilization is estimated from completed tasks and request durations, so work spanning a reporting
+boundary can skew that estimate. Reports continue during producer preloads;
+page outcomes may lag slightly until the producer collects completed futures.
+
+`--client-throttle SECONDS` optionally overrides the shared Site's nominal
+Pywikibot read and write delays for the concurrent run. For example,
+`--client-throttle 0` removes the configured minimum delay **only**, not
+server-directed `Retry-After` delays, `maxlag`, shared cooldowns, the HTTP
+concurrency limit, retry policy, or edit safeguards. Omit the option to keep
+the user's existing configuration. The override is restored after the workers
+finish; the user-config.py file is not changed. Use short benchmarks at a rate
+and concurrency authorized by the wiki; Wikimedia recommends no more than three
+concurrent requests in its [API rate-limit guidance](https://www.mediawiki.org/wiki/Wikimedia_APIs/Rate_limits).
+Use a private/test wiki for tests intended to measure unrestricted saturation.
 
 Concurrent page output is buffered per task and emitted as completed tasks are collected,
 not necessarily in input order. Multiple completed tasks may be collected together, and

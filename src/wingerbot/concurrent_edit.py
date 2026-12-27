@@ -4,11 +4,13 @@ from collections import deque, Counter, defaultdict
 from contextlib import contextmanager
 from dataclasses import dataclass
 from copy import copy
+from functools import wraps
 from io import StringIO
 import threading
 import time
 import re
 import json
+import math
 import os
 import sys
 from email.utils import parsedate_to_datetime
@@ -57,10 +59,27 @@ class Metrics:
         self.retry_recoveries = Counter()
         self.backoff_counts = Counter()
         self.warning_pages = {}
+        self.worker_throttle_seconds = 0.0
 
     def add(self, name, duration):
         with self.lock:
             self.samples[name].append(duration)
+
+    def throttle_wait(self, write, duration, worker):
+        name = 'Pywikibot write throttle' if write else 'Pywikibot read throttle'
+        with self.lock:
+            self.samples[name].append(duration)
+            if worker:
+                self.worker_throttle_seconds += duration
+
+    def progress_snapshot(self):
+        """Return only the aggregates needed by the periodic reporter."""
+        names = ('HTTP request', 'HTTP API action=edit', 'page worker',
+                 'Pywikibot read throttle', 'Pywikibot write throttle')
+        with self.lock:
+            timings = {name: (len(values), sum(values))
+                       for name in names if (values := self.samples.get(name))}
+            return timings, sum(self.retry_attempts.values()), sum(self.backoff_counts.values())
 
     def retry_attempt(self, action, reason, title=None, filter_id=None):
         """Count only additional HTTP attempts that reach the request call."""
@@ -105,7 +124,6 @@ class Metrics:
                 report(f'  {reason}: {count}')
 
     def report(self, report):
-        import math
         import statistics
         for name, values in sorted(self.samples.items()):
             values = sorted(values)
@@ -164,6 +182,46 @@ def serial_preload_timings(http, report):
         local.metrics = previous
         report(f"Sequential preload: {elapsed:.2f}s")
         metrics.report(report)
+
+
+@contextmanager
+def observe_throttle(throttle, metrics, report, client_throttle=None):
+    """Time the audited Pywikibot throttle, including acquiring its locks.
+
+    The optional override changes only the nominal delays on this Site for
+    this run. It does not change retry_after, lag handling, timestamps, the
+    HTTP concurrency gate, or our shared cooldown and retry policy.
+    """
+    throttle_type = type(throttle)
+    original_call = throttle_type.__call__
+    producer = threading.get_ident()
+    defaults = throttle.mindelay, throttle.delay, throttle.writedelay
+
+    @wraps(original_call)
+    def measured(obj, *args, **kwargs):
+        if obj is not throttle:
+            return original_call(obj, *args, **kwargs)
+        started = time.monotonic()
+        try:
+            return original_call(obj, *args, **kwargs)
+        finally:
+            worker = threading.get_ident() != producer and getattr(local, 'metrics', None) is metrics
+            metrics.throttle_wait(kwargs.get('write', False), time.monotonic() - started, worker)
+
+    try:
+        if client_throttle is not None:
+            throttle.mindelay = throttle.delay = throttle.writedelay = client_throttle
+        source = 'configured defaults' if client_throttle is None else f'per-run nominal override={client_throttle:g}s'
+        report(f'Pywikibot throttle: effective read={throttle.get_delay():.3f}s, '
+               f'write={throttle.get_delay(write=True):.3f}s; {source}')
+        # Special methods are looked up on the class, not on the instance.
+        # Restrict the measurement to the actual shared Site throttle.
+        throttle_type.__call__ = measured
+        yield
+    finally:
+        throttle_type.__call__ = original_call
+        if client_throttle is not None:
+            throttle.mindelay, throttle.delay, throttle.writedelay = defaults
 
 
 @contextmanager
@@ -684,9 +742,70 @@ class Pool:
         self.report = report
         self.seen = set()
         self.counts = Counter()
+        self.counts_lock = threading.Lock()
+        self.progress_stop = threading.Event()
+        self.progress_thread = None
         self.attention = []
         self.stop_on_page_failure = stop_on_page_failure
         self.started = time.monotonic()
+
+    def progress_snapshot(self):
+        with self.counts_lock:
+            counts = self.counts.copy()
+        timings, retries, backoffs = self.metrics.progress_snapshot()
+        return time.monotonic(), counts, timings, retries, backoffs
+
+    def report_progress(self, previous):
+        now, counts, timings, retries, backoffs = self.progress_snapshot()
+        before, old_counts, old_timings, old_retries, old_backoffs = previous
+        interval = max(now - before, 1e-9)
+        elapsed = max(now - self.started, 1e-9)
+        saved = sum(counts[status] for status in _SAVED_STATUSES)
+        saved_before = sum(old_counts[status] for status in _SAVED_STATUSES)
+
+        def delta(name):
+            n, total = timings.get(name, (0, 0))
+            old_n, old_total = old_timings.get(name, (0, 0))
+            return n - old_n, total - old_total
+
+        def mean(name):
+            n, total = delta(name)
+            return f'{total / n:.3f}s' if n else '-'
+
+        n_http, http_time = delta('HTTP request')
+        _, worker_time = delta('page worker')
+        self.report(
+            f'Progress: {elapsed:.1f}s (+{interval:.1f}s); {dict(counts)}; '
+            f'saves/s={(saved - saved_before) / interval:.2f} interval, {saved / elapsed:.2f} overall; '
+            f'results/s={(sum(counts.values()) - sum(old_counts.values())) / interval:.2f}; '
+            f'workers={100 * worker_time / (interval * self.workers):.1f}% busy; '
+            f'HTTP={n_http / interval:.2f} req/s, {100 * http_time / (interval * self.workers):.1f}% slots; '
+            f'edit avg={mean("HTTP API action=edit")}; '
+            f'throttle avg read={mean("Pywikibot read throttle")}, write={mean("Pywikibot write throttle")}; '
+            f'retries=+{retries - old_retries}, backoffs=+{backoffs - old_backoffs}'
+        )
+        return now, counts, timings, retries, backoffs
+
+    def start_progress(self, interval):
+        if not interval or self.metrics is None:
+            return
+        # The reporter does not touch pending futures, the wiki or the
+        # journal. It can report even while the producer is preloading.
+        initial = self.progress_snapshot()
+
+        def run():
+            previous = initial
+            while not self.progress_stop.wait(interval):
+                previous = self.report_progress(previous)
+
+        self.progress_thread = threading.Thread(target=run, name='EditProgress', daemon=True)
+        self.progress_thread.start()
+
+    def stop_progress(self):
+        self.progress_stop.set()
+        if self.progress_thread is not None:
+            self.progress_thread.join()
+            self.progress_thread = None
 
     def check_running(self):
         if self.stopped.is_set():
@@ -719,7 +838,8 @@ class Pool:
         self.collect(block=False)
         self.check_running()
         self.register_title(title)
-        self.counts["resumed-saved"] += 1
+        with self.counts_lock:
+            self.counts["resumed-saved"] += 1
         return True
 
     def reserve(self, title):
@@ -835,7 +955,8 @@ class Pool:
         status, out, err, error, detail = result
         sys.stdout.write(out)
         sys.stderr.write(err)
-        self.counts[status] += 1
+        with self.counts_lock:
+            self.counts[status] += 1
         if self.metrics is not None:
             self.metrics.page_outcome(title, status)
         if status in _ATTENTION_STATUSES:
@@ -902,6 +1023,7 @@ class Pool:
                 self.collect()
             except BaseException as exc:
                 first_error = first_error or exc
+        self.stop_progress()
         elapsed = time.monotonic() - self.started
         self.report(f'Concurrent results: {dict(self.counts)}; {elapsed:.2f}s')
         if self.metrics is not None:
@@ -913,6 +1035,10 @@ class Pool:
                 self.report(f'Worker utilization: {100 * busy / capacity:.1f}%; '
                             f'HTTP request utilization: {100 * http / capacity:.1f}% '
                             f'({self.workers} slots)')
+                if busy:
+                    throttle_time = self.metrics.worker_throttle_seconds
+                    self.report(f'Worker time in Pywikibot throttle: {throttle_time:.3f}s '
+                                f'({100 * throttle_time / busy:.1f}% of worker time)')
         if self.metrics is not None:
             self.metrics.report_retries(self.report)
         if self.attention:
@@ -952,6 +1078,10 @@ def validate_arguments(args):
         raise ValueError("Concurrent failure-handling options require --jobs")
     if args.trace_concurrent and jobs is None:
         raise ValueError("--trace-concurrent requires --jobs")
+    if args.stats_interval is not None and jobs is None:
+        raise ValueError("--stats-interval requires --jobs")
+    if args.client_throttle is not None and jobs is None:
+        raise ValueError("--client-throttle requires --jobs")
 
 
 @contextmanager
@@ -981,29 +1111,43 @@ def editing(args, site, report):
                 stop_on_page_failure=args.stop_on_page_failure)
     http.session = sessions
     try:
-        try:
-            tracer('Paraminfo warmup start')
-            started = time.monotonic()
+        with observe_throttle(site.throttle, metrics, report, args.client_throttle):
             try:
-                warmup_paraminfo(site, args.save)
-            finally:
-                metrics.add('paraminfo warmup', time.monotonic() - started)
-            tracer('Paraminfo warmup end')
-            yield pool
-        except BaseException as exc:
-            worker_error = pool.finish(abort=True)
-            # If a producer was cancelled by a fatal worker response, surface
-            # the real cause instead of just the later NotSent traceback.
-            if isinstance(exc, NotSent) and worker_error is not None:
-                raise worker_error from exc
-            raise
-        else:
-            pool.finish()
+                pool.start_progress(60 if args.stats_interval is None else args.stats_interval)
+                tracer('Paraminfo warmup start')
+                started = time.monotonic()
+                try:
+                    warmup_paraminfo(site, args.save)
+                finally:
+                    metrics.add('paraminfo warmup', time.monotonic() - started)
+                tracer('Paraminfo warmup end')
+                yield pool
+            except BaseException as exc:
+                worker_error = pool.finish(abort=True)
+                # If a producer was cancelled by a fatal worker response, surface
+                # the real cause instead of just the later NotSent traceback.
+                if isinstance(exc, NotSent) and worker_error is not None:
+                    raise worker_error from exc
+                raise
+            else:
+                pool.finish()
     finally:
+        pool.stop_progress()
         http.session = original
         sessions.close_workers()
         if journal:
             journal.close()
+
+
+def nonnegative_seconds(value):
+    import argparse
+    try:
+        number = float(value)
+    except ValueError as exc:
+        raise argparse.ArgumentTypeError('Expected a nonnegative number of seconds') from exc
+    if not math.isfinite(number) or number < 0:
+        raise argparse.ArgumentTypeError('Expected a finite nonnegative number of seconds')
+    return number
 
 
 def add_arguments(parser, *, enabled=True, serial_only=False):
@@ -1023,9 +1167,16 @@ def add_arguments(parser, *, enabled=True, serial_only=False):
         confirmed_saved=None,
         skip_abusefilter_warnings=False,
         stop_on_page_failure=False,
+        stats_interval=None,
+        client_throttle=None,
     )
     if not enabled:
         return
+    parser.add_argument('--stats-interval', type=nonnegative_seconds, metavar='SECONDS',
+                        help='Progress reporting interval (default 60; 0 disables intermediate reports)')
+    parser.add_argument('--client-throttle', type=nonnegative_seconds, metavar='SECONDS',
+                        help='Override nominal Pywikibot read/write delay for this run only; '
+                             'server backoffs and concurrency limits still apply')
     parser.add_argument('--trace-concurrent', action='store_true', help='Immediate timestamped worker and HTTP diagnostics')
     parser.add_argument('--jobs', type=int, choices=range(1, 51), default=None,
                         help='Concurrent page workers (experimental; omit for legacy path)')

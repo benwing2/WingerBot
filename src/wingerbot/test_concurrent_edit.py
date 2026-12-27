@@ -42,6 +42,102 @@ class Tests(unittest.TestCase):
         self.assertTrue(any(line.startswith('Timing read: n=1') for line in lines))
         self.assertTrue(any(line.startswith('Timing HTTP API action=query, prop=info: n=1') for line in lines))
 
+    def test_observe_throttle_measures_original_and_restores_override(self):
+        from concurrent_edit import observe_throttle
+
+        class FakeThrottle:
+            def __init__(self):
+                self.mindelay, self.delay, self.writedelay = 0.1, 0.1, 0.5
+                self.retry_after = 2.0
+                self.calls = []
+
+            def get_delay(self, *, write=False):
+                return max(self.mindelay, self.writedelay if write else self.delay, self.retry_after)
+
+            def __call__(self, *, write=False):
+                self.calls.append((write, self.get_delay(write=write)))
+                return 'original return'
+
+        target, other = FakeThrottle(), FakeThrottle()
+        original = FakeThrottle.__call__
+        metrics, lines = Metrics(), []
+        with self.assertRaisesRegex(RuntimeError, 'test error'):
+            with observe_throttle(target, metrics, lines.append, 0):
+                self.assertEqual((target.mindelay, target.delay, target.writedelay), (0, 0, 0))
+                self.assertEqual(target.get_delay(write=True), 2.0)  # server delay still enforced
+                self.assertEqual(target(), 'original return')
+                other(write=True)  # only the target Site is measured
+                pool = Pool(1, threading.Event(), lines.append, metrics)
+                def save():
+                    self.assertEqual(target(write=True), 'original return')
+                    return 'saved'
+                pool.submit('a', save)
+                pool.finish()
+                self.assertEqual(pool.counts, {'saved': 1})
+                self.assertEqual(target.calls, [(False, 2.0), (True, 2.0)])
+                self.assertEqual(len(metrics.samples['Pywikibot read throttle']), 1)
+                self.assertEqual(len(metrics.samples['Pywikibot write throttle']), 1)
+                self.assertEqual(metrics.worker_throttle_seconds, metrics.samples['Pywikibot write throttle'][0])
+                self.assertTrue(any(line.startswith('Worker time in Pywikibot throttle:') for line in lines))
+                # A server can change this value during the run.
+                target.retry_after = 3.0
+                raise RuntimeError('test error')
+        self.assertIs(FakeThrottle.__call__, original)
+        self.assertEqual((target.mindelay, target.delay, target.writedelay), (0.1, 0.1, 0.5))
+        self.assertEqual(target.retry_after, 3.0)
+        with observe_throttle(target, metrics, lines.append):
+            self.assertEqual((target.mindelay, target.delay, target.writedelay), (0.1, 0.1, 0.5))
+
+    def test_progress_reports_without_producer_activity_and_stops(self):
+        metrics, lines = Metrics(), []
+        reported = threading.Event()
+        def report(line):
+            lines.append(line)
+            if line.startswith('Progress:'):
+                reported.set()
+        pool = Pool(2, threading.Event(), report, metrics)
+        initial = pool.progress_snapshot()
+        metrics.add('HTTP request', 0.5)
+        metrics.add('HTTP API action=edit', 0.5)
+        metrics.throttle_wait(True, 0.1, False)
+        metrics.retry_attempt('action=edit', 'maxlag')
+        metrics.requested_backoff('maxlag', 5)
+        pool.emit_result('a', ('saved', '', '', None, None))
+        pool.report_progress(initial)
+        self.assertIn("'saved': 1", lines[-1])
+        self.assertIn('edit avg=0.500s', lines[-1])
+        self.assertIn('write=0.100s', lines[-1])
+        self.assertIn('retries=+1, backoffs=+1', lines[-1])
+        reported.clear()
+        pool.start_progress(0.01)
+        try:
+            self.assertTrue(reported.wait(2))
+        finally:
+            pool.finish()
+        self.assertIsNone(pool.progress_thread)
+        final_summary = next(i for i, line in enumerate(lines) if line.startswith('Concurrent results:'))
+        self.assertFalse(any(line.startswith('Progress:') for line in lines[final_summary:]))
+
+    def test_progress_and_throttle_options(self):
+        from argparse import ArgumentParser
+        from contextlib import redirect_stderr
+        from io import StringIO
+        from concurrent_edit import add_arguments, validate_arguments
+        parser = ArgumentParser()
+        parser.add_argument('--save', action='store_true')
+        add_arguments(parser)
+        for flag in ('--stats-interval', '--client-throttle'):
+            with self.subTest(flag=flag):
+                with self.assertRaisesRegex(ValueError, 'requires --jobs'):
+                    validate_arguments(parser.parse_args([flag, '0']))
+                for value in ('-1', 'nan', 'inf', 'not-a-number'):
+                    with redirect_stderr(StringIO()), self.assertRaises(SystemExit):
+                        parser.parse_args(['--jobs', '3', flag, value])
+        args = parser.parse_args(['--jobs', '3', '--stats-interval', '15', '--client-throttle', '0'])
+        validate_arguments(args)
+        self.assertEqual(args.stats_interval, 15)
+        self.assertEqual(args.client_throttle, 0)
+
     def test_api_operations(self):
         url = 'https://example.org/w/api.php'
         self.assertEqual(api_operation(('GET', url + '?action=query&prop=revisions%7Cinfo&titles=Secret'), {}),
