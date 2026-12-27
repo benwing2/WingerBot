@@ -1854,7 +1854,7 @@ def _do_pagefile_cats_refs(
         pending_titles.clear()
         for (index, _), page in iter_preloaded_pages(
             batch, preload_size, lambda item: item[1].title() if read_preload else item[1],
-            edit_pool=edit_pool, templates=bool(edit_preload),
+            edit_pool=edit_pool, templates=bool(edit_preload and args.save),
             get_page=(lambda item: item[1]) if read_preload else None,
         ):
             dispatch_page(index, page, preloaded=True)

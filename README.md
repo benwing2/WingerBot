@@ -297,8 +297,12 @@ parallel to bypass the worker limit.
 ## Preloading during editing
 
 `--edit-preload N` (1–50) requires explicit `--jobs` and can be used for dry runs or saves.
-It preloads revision text and template metadata together, so Pywikibot can perform its
-normal bot-exclusion checks without a separate template-enumeration request per page.
+It already performs the same batched revision-text retrieval as `--preload`; the two
+options are alternatives, not additive. With `--save`, it also preloads template
+metadata so Pywikibot can perform its normal bot-exclusion checks without a separate
+template-enumeration request per page. Dry runs omit that metadata, since they do not
+perform the save-time bot-exclusion check. This avoids potentially expensive API
+continuation requests on heavily templated pages.
 Each batch (including API continuation) is fully retrieved before any of its pages are
 handed to workers. The next batch can be fetched while outstanding edits from the
 previous batch are still running, subject to the shared HTTP limit. A slow edit no
@@ -333,7 +337,8 @@ uv run src/wingerbot/push_find_regex_changes.py --origfile original-pages.txt \
 ```
 
 No separate page list is needed with `push_find_regex_changes.py`; the edited blocks
-are preloaded with the same revision and template metadata as manual changes.
+are preloaded in the same way as manual changes (revision text in dry runs,
+revision text plus template metadata for saves).
 
 Batch size 10 is a conservative starting point. In successful 200-edit tests with three
 workers, preloading reduced API requests from 600 to 208–220, and internal execution time

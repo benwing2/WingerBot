@@ -383,11 +383,32 @@ class PushFindRegexTests(unittest.TestCase):
         self.assertEqual(site.saves, [])
 
     def test_dry_run(self):
-        site, pools, _, _ = self.run_push(
-            [(1, 'a', 'old')], [(1, 'a', 'new')], {'a': 'old'},
-            '--jobs', '2', '--edit-preload', '10')
+        with patch.object(FakePage, 'botMayEdit', side_effect=AssertionError('dry-run bot exclusion check')):
+            site, pools, _, _ = self.run_push(
+                [(1, 'a', 'old')], [(1, 'a', 'new')], {'a': 'old'},
+                '--jobs', '2', '--edit-preload', '10')
+        self.assertEqual(site.preloads, [(('a',), 10, False)])
         self.assertEqual(site.saves, [])
         self.assertEqual(pools[0].counts, {'would-save': 1})
+
+    def test_edit_preload_templates_only_for_saves(self):
+        for serial in ([], ['--serial-process']):
+            for save in (False, True):
+                with self.subTest(serial=serial, save=save):
+                    site = FakeSite({'a': 'old'})
+                    flags = ['--pages', 'a', '--jobs', '2', '--edit-preload', '10', *serial]
+                    if save:
+                        flags.append('--save')
+                    with patch.object(FakePage, 'botMayEdit', return_value=False) as check:
+                        pool = self.run_driver(site, lambda p: ('new', 'test'), flags)
+                    self.assertEqual(site.preloads, [(('a',), 10, save)])
+                    self.assertEqual(site.saves, [])
+                    if save:
+                        check.assert_called_once_with()
+                        self.assertEqual(pool.counts, {'bot-excluded': 1})
+                    else:
+                        check.assert_not_called()
+                        self.assertEqual(pool.counts, {'would-save': 1})
 
     def test_shared_preload_validates_whole_batch(self):
         site = FakeSite({'a': 'a', 'b': 'b'})
@@ -931,7 +952,7 @@ class PushFindRegexTests(unittest.TestCase):
             ['-t', 'uxi', '-n', 'ux', '--pages', 'a,b', '--jobs', '2',
              '--serial-process', '--edit-preload', '2', '--diff'])
         self.assertEqual(site.saves, [])
-        self.assertEqual(site.preloads, [(('a', 'b'), 2, True)])
+        self.assertEqual(site.preloads, [(('a', 'b'), 2, False)])
         self.assertEqual(pools[0].counts, {'would-save': 1, 'unchanged-or-skipped': 1})
         self.assertIn('Would save', out)
 
@@ -1045,7 +1066,7 @@ class PushFindRegexTests(unittest.TestCase):
         with patch.object(self.blib, 'references', refs):
             _, pools, out = self.run_migrated_script('fix_was_wotd.py', site,
                                                     ['--jobs', '3', '--edit-preload', '50', '--diff'])
-        self.assertEqual(site.preloads, [(('a', 'b'), 50, True)])
+        self.assertEqual(site.preloads, [(('a', 'b'), 50, False)])
         self.assertFalse(site.saves)
         self.assertEqual(pools[0].counts, {'would-save': 1, 'unchanged-or-skipped': 1})
         self.assertIn('Would save', out)

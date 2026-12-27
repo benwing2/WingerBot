@@ -238,7 +238,7 @@ def main(argv=None):
                 candidates = candidate_changes()
                 if args.edit_preload:
                     prepared = blib.iter_preloaded_pages(
-                        candidates, args.edit_preload, lambda record: record[1], edit_pool=pool, templates=True,
+                        candidates, args.edit_preload, lambda record: record[1], edit_pool=pool, templates=args.save,
                     )
                 else:
                     prepared = ((record, None) for record in candidates)
