@@ -24,7 +24,8 @@ def process_text_on_page(p):
 
 
 parser = blib.create_argparser(
-    "Fix Vulgar Latin verb entries to use new-style {{la-verb}}"
+    "Fix Vulgar Latin verb entries to use new-style {{la-verb}}",
+    supports_concurrent_edits="serial",
 )
 parser.add_argument("--direcfile", help="List of directives to process.", required=True)
 args = parser.parse_args()

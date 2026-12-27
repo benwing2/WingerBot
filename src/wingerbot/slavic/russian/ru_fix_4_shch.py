@@ -28,7 +28,7 @@ def process_text_on_page(p):
     return str(parsed), notes
 
 
-parser = blib.create_argparser("Convert class-4a 4th param щ to 3rd param")
+parser = blib.create_argparser("Convert class-4a 4th param щ to 3rd param", supports_concurrent_edits="serial")
 args = parser.parse_args()
 start, end = blib.parse_start_end(args.start, args.end)
 

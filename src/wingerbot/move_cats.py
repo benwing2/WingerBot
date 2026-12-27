@@ -291,7 +291,7 @@ def process_text_on_page(p):
     return text, group_notes_across_lang(notes)
 
 
-parser = blib.create_argparser("Move categories based on a regex")
+parser = blib.create_argparser("Move categories based on a regex", supports_concurrent_edits="serial")
 parser.add_argument(
     "--from",
     help="Old name of template; can be specified multiple times",

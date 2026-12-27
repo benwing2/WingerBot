@@ -117,6 +117,7 @@ def process_text_on_page(p):
 
 parser = blib.create_argparser(
     "Move head= to 1= and g= to 2= in Serbo-Croatian headwords and rename headwords",
+    supports_concurrent_edits="serial",
 )
 args = parser.parse_args()
 start, end = blib.parse_start_end(args.start, args.end)

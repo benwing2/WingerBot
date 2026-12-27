@@ -34,7 +34,8 @@ def process_text_on_page(p):
 
 
 parser = blib.create_argparser(
-    "Use {{bg-ndecl}}/{{bg-adecl}} for Bulgarian declensions"
+    "Use {{bg-ndecl}}/{{bg-adecl}} for Bulgarian declensions",
+    supports_concurrent_edits="serial",
 )
 parser.add_argument("--adj", help="Do adjectives instead of nouns", action="store_true")
 args = parser.parse_args()

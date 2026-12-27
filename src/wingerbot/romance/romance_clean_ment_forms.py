@@ -156,6 +156,7 @@ def process_text_on_page(p):
 
 parser = blib.create_argparser(
     "Add <id:nominal> or <id:verbal> to {{af}} or {{affix}} etymology as appropriate for Gallo-Romance terms ending in -ment",
+    supports_concurrent_edits="serial",
 )
 parser.add_argument(
     "--langname", help="Opional name of language whose section to fetch.",

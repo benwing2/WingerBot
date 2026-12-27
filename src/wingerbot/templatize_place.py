@@ -2550,7 +2550,7 @@ def process_text_on_page(p):
     return "".join(sections), notes
 
 
-parser = blib.create_argparser("Templatize place specs into {{place}}")
+parser = blib.create_argparser("Templatize place specs into {{place}}", supports_concurrent_edits="serial")
 args = parser.parse_args()
 start, end = blib.parse_start_end(args.start, args.end)
 

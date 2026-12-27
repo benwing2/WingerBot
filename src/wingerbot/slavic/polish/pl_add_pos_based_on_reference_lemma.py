@@ -220,6 +220,7 @@ def process_text_on_page(p):
 
 parser = blib.create_argparser(
     "Convert raw Polish 'female' defns into {{femeq}} and remove 'male' from defns",
+    supports_concurrent_edits="serial",
 )
 parser.add_argument("--warn-on-woman", action="store_true", help="Warn if 'woman' seen in line.")
 args = parser.parse_args()

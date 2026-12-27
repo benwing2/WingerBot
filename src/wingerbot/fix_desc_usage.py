@@ -301,6 +301,7 @@ def process_text_on_page(p):
 
 parser = blib.create_argparser(
     "Use {{desc}} for descendants in place of LANG {{l|CODE|...}} or LANG [[LINK]]",
+    supports_concurrent_edits="serial",
 )
 parser.add_argument("--do-all-sections", action="store_true", help="Do all sections, not only Descendants sections")
 args = parser.parse_args()

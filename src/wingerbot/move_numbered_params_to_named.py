@@ -64,6 +64,7 @@ def process_text_on_page(p):
 
 parser = blib.create_argparser(
     "Move 3=/4= in specified templates e.g. {{desc}}/{{desctree}} to alt=/t=, consolidate genders",
+    supports_concurrent_edits="serial",
 )
 parser.add_argument("--comment-annotation", help="Annotation to prepend to changelog comments")
 parser.add_argument(

@@ -99,7 +99,8 @@ def process_text_on_page(p):
 
 
 parser = blib.create_argparser(
-    "Fix raw self links to English terms on the same page"
+    "Fix raw self links to English terms on the same page",
+    supports_concurrent_edits="serial",
 )
 parser.add_argument("--langname", help="Language to do (optional)")
 parser.add_argument(

@@ -213,7 +213,7 @@ def process_text_on_page(p):
     return modsec.rebuild(secbody=str(parsed)), notes
 
 
-parser = blib.create_argparser("Analyze {{nl-noun}} diminutive usage")
+parser = blib.create_argparser("Analyze {{nl-noun}} diminutive usage", supports_concurrent_edits="serial")
 parser.add_argument("--fix", action="store_true", help="Modify diminutives to use shortcut notation.")
 args = parser.parse_args()
 start, end = blib.parse_start_end(args.start, args.end)

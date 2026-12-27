@@ -436,5 +436,91 @@ class PushFindRegexTests(unittest.TestCase):
                 ['--jobs', '2', '--save', '--edit-journal', 'j', '--resume-edits']))
 
 
+
+    def run_migrated_script(self, script, site, flags):
+        """Execute a real opted-in command, replacing only live wiki access."""
+        import runpy
+        concurrent = self.blib.concurrent_edit
+        pools = []
+
+        @contextmanager
+        def editing(args, site, report):
+            # The shared driver must select serial processing automatically,
+            # even if --serial-process was not given on the command line.
+            self.assertTrue(args.serial_process)
+            pool = concurrent.Pool(args.jobs, Event(), report, concurrent.Metrics())
+            pools.append(pool)
+            try:
+                yield pool
+            except BaseException:
+                pool.finish(abort=True)
+                raise
+            else:
+                pool.finish()
+
+        path = Path(__file__).resolve().parent / script
+        with redirect_stdout(StringIO()) as out, redirect_stderr(StringIO()), \
+                patch.object(self.blib, 'site', site), patch.object(concurrent, 'editing', editing), \
+                patch.object(sys, 'argv', [str(path), *flags]):
+            result = runpy.run_path(str(path), run_name='__main__')
+        return result, pools, out.getvalue()
+
+    def test_migrated_rewrite_legacy_and_serial_save(self):
+        from threading import Barrier
+        flags = ['--pages', 'a,b,c', '--from', 'old', '--to', 'new', '--save']
+        texts = {'a': 'old a', 'b': 'old b', 'c': 'unchanged'}
+        legacy = FakeSite(texts)
+        _, pools, _ = self.run_migrated_script('rewrite.py', legacy, flags)
+        self.assertFalse(pools)
+        self.assertEqual(legacy.revisions, {'a': (2, 'new a'), 'b': (2, 'new b'),
+                                           'c': (1, 'unchanged')})
+        concurrent = FakeSite(texts)
+        barrier = Barrier(2, timeout=5)
+        original_save = FakePage.save
+
+        def save(page, **kwargs):
+            self.assertIsNot(current_thread(), main_thread())
+            barrier.wait()
+            return original_save(page, **kwargs)
+
+        with patch.object(FakePage, 'save', save):
+            _, pools, _ = self.run_migrated_script('rewrite.py', concurrent,
+                                                  flags + ['--jobs', '2', '--edit-preload', '2'])
+        self.assertEqual(concurrent.revisions, legacy.revisions)
+        self.assertEqual(pools[0].counts, {'saved': 2, 'unchanged-or-skipped': 1})
+        self.assertEqual(len(pools[0].metrics.samples['producer prepare']), 3)
+        self.assertTrue(all(kwargs['baserevid'] == 1 and kwargs['nocreate']
+                            for _, _, kwargs in concurrent.saves))
+
+    def test_migrated_stateful_clean_etym_text(self):
+        texts = {'a': 'From {{m|en|one}}\n\n', 'b': 'From {{m|en|two}}\n\n'}
+        legacy, concurrent = FakeSite(texts), FakeSite(texts)
+        flags = ['--pages', 'a,b', '--save']
+        legacy_result, _, _ = self.run_migrated_script('clean_etym_text.py', legacy, flags)
+        result, pools, out = self.run_migrated_script('clean_etym_text.py', concurrent,
+                                                     flags + ['--jobs', '2', '--edit-preload', '2'])
+        self.assertEqual(dict(legacy_result['lastcats_seen']), {'m': 2})
+        self.assertEqual(result['lastcats_seen'], legacy_result['lastcats_seen'])
+        self.assertEqual(concurrent.revisions, legacy.revisions)
+        self.assertIn('= 2', out)
+        self.assertEqual(pools[0].counts, {'saved': 2})
+
+    def test_migrated_default_refs_dry_run(self):
+        site = FakeSite({'a': '{{was wotd|1}}\n==English==\nword',
+                         'b': '==English==\nword'})
+        def refs(ref, start, end, **kwargs):
+            self.assertEqual(ref, 'Template:was wotd')
+            yield 1, FakePage(site, 'a')
+            yield 2, FakePage(site, 'b')
+
+        with patch.object(self.blib, 'references', refs):
+            _, pools, out = self.run_migrated_script('fix_was_wotd.py', site,
+                                                    ['--jobs', '3', '--edit-preload', '50', '--diff'])
+        self.assertEqual(site.preloads, [(('a', 'b'), 50, True)])
+        self.assertFalse(site.saves)
+        self.assertEqual(pools[0].counts, {'would-save': 1, 'unchanged-or-skipped': 1})
+        self.assertIn('Would save', out)
+
+
 if __name__ == '__main__':
     unittest.main()

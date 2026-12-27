@@ -2632,7 +2632,8 @@ def process_text_on_page(p):
 
 
 parser = blib.create_argparser(
-    "Sort and reformat translations, correct misc translation table issues"
+    "Sort and reformat translations, correct misc translation table issues",
+    supports_concurrent_edits="serial",
 )
 parser.add_argument("--rename-min", action="store_true", help="Rename Min Nan to Hokkien and change nan to nan-hbl")
 parser.add_argument(

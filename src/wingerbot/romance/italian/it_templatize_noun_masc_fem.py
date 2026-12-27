@@ -48,7 +48,8 @@ def process_text_on_page(p):
 
 
 parser = blib.create_argparser(
-    "Templatize 'masculine/feminine' into {{it-noun}}"
+    "Templatize 'masculine/feminine' into {{it-noun}}",
+    supports_concurrent_edits="serial",
 )
 args = parser.parse_args()
 start, end = blib.parse_start_end(args.start, args.end)

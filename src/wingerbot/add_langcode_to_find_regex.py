@@ -30,7 +30,8 @@ def process_text_on_page(p):
 
 
 parser = blib.create_argparser(
-    "Replace LANGCODE with appropriate language code"
+    "Replace LANGCODE with appropriate language code",
+    supports_concurrent_edits="serial",
 )
 parser.add_argument(
     "--langcode-var", help="Metasyntactic variable specifying the language code; default 'LANGCODE'", default="LANGCODE"

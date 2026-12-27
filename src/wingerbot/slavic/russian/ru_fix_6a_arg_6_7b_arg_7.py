@@ -43,7 +43,8 @@ def process_text_on_page(p):
 
 
 parser = blib.create_argparser(
-    "Fix up class 6a arg 6 -> 4, class 7b arg 7 -> 6"
+    "Fix up class 6a arg 6 -> 4, class 7b arg 7 -> 6",
+    supports_concurrent_edits="serial",
 )
 args = parser.parse_args()
 start, end = blib.parse_start_end(args.start, args.end)

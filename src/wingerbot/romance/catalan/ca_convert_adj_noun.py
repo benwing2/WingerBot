@@ -619,7 +619,8 @@ def process_text_on_page(p):
 
 if __name__ == "__main__":
     parser = blib.create_argparser(
-        "Remove redundant args in {{ca-noun}} or {{ca-adj}}"
+        "Remove redundant args in {{ca-noun}} or {{ca-adj}}",
+        supports_concurrent_edits="serial",
     )
     parser.add_argument("--do-nouns", action="store_true")
     parser.add_argument("--do-adjs", action="store_true")

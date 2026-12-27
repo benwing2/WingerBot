@@ -654,7 +654,7 @@ def process_text_on_page(p):
     return modsec.rebuild(secbody="".join(subsections)), notes
 
 
-parser = blib.create_argparser("Add Italian pronunciations based on rhymes")
+parser = blib.create_argparser("Add Italian pronunciations based on rhymes", supports_concurrent_edits="serial")
 parser.add_argument(
     "--ipa-direcfile",
     help="File containing IPA respelling directives, modified from lines output with <respelling> ... <end> in them.",

@@ -62,7 +62,10 @@ def process_text_on_page(p):
     return text, notes
 
 
-parser = blib.create_argparser("Move entries from one language to another or just re-sort headers.")
+parser = blib.create_argparser(
+    "Move entries from one language to another or just re-sort headers.",
+    supports_concurrent_edits="serial",
+)
 parser.add_argument("--fromlang", help="Existing language to rename.")
 parser.add_argument("--tolang", help="New name of language.")
 parser.add_argument("--comment-tag", help="Tag to add to changelog message indicating reason for renaming.")

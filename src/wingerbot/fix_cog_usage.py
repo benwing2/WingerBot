@@ -234,7 +234,8 @@ def process_text_on_page(p):
 
 if __name__ == "__main__":
     parser = blib.create_argparser(
-        "Use {{cog}} for cognates in place of LANG {{m|CODE|...}}"
+        "Use {{cog}} for cognates in place of LANG {{m|CODE|...}}",
+        supports_concurrent_edits="serial",
     )
     parser.add_argument(
         "--begin-end", help="""Output in begin-end format for use with push_manual_changes.py.""", action="store_true"

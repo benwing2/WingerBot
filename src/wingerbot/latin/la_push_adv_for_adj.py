@@ -68,6 +68,7 @@ def process_text_on_page(p):
 
 parser = blib.create_argparser(
     "Add Latin adverbs to adjectives based on the output of find_latin_adj_for_adv.py",
+    supports_concurrent_edits="serial",
 )
 parser.add_argument("--direcfile", required=True)
 args = parser.parse_args()

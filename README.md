@@ -230,7 +230,8 @@ Omit `--preload` to use ordinary individual reads.
 
 ## Experimental concurrent editing
 
-Both push scripts and `remove_ux_inline.py` support `--jobs N` (1–3). Omitting it retains the legacy execution path;
+Both push scripts, `remove_ux_inline.py`, and the first batch of ordinary
+transformation scripts support `--jobs N` (1–3). Omitting it retains the legacy execution path;
 `--jobs 1` explicitly selects the new sequential path, while 2 or 3 permits simultaneous
 page processing and saving. Other scripts do not automatically support concurrent editing
 just because they use the common argument parser. Developers can opt in an audited script
@@ -327,9 +328,29 @@ The producer reads and transforms pages one at a time, including the bot-exclusi
 check, then hands each changed page to a worker for a protected synchronous save.
 The bounded queue and shared HTTP limit still apply. Unchanged pages and dry runs
 are completed on the producer without submitting saves. A developer can enforce
-this mode for an audited stateful script with
+this mode for an audited script with
 `blib.create_argparser(..., supports_concurrent_edits="serial")`; omitting
 `--jobs` still selects the legacy path.
+
+The first repository-wide rollout opts 347 common-driver transformation scripts
+(including `rewrite.py`, `clean_etym_text.py` and `templatize_place.py`)
+into this serial-only mode. For these scripts, `--jobs 3` automatically uses
+serial transformations and concurrent saves; passing `--serial-process` is optional.
+The two push scripts and `remove_ux_inline.py` retain the choice of processing mode.
+Check a script's `--help` for `--jobs` before using concurrent editing.
+The other scripts have not automatically been enabled: direct wiki access,
+custom drivers and other operation types require separate review.
+
+For example, to preview a search-and-replace operation using concurrent-mode reads
+and ordered callbacks:
+
+```sh
+uv run src/wingerbot/rewrite.py --pagefile candidates.txt \
+    --from 'old regex' --to 'replacement' --comment 'update entries' \
+    --jobs 3 --edit-preload 50 --diff 1 100
+```
+
+After reviewing the diff, add `--save` for the live run.
 
 For example, the ordinary template-conversion script can now be run directly:
 

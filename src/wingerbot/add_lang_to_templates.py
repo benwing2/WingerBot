@@ -83,7 +83,8 @@ def process_text_on_page(p):
 
 
 parser = blib.create_argparser(
-    "Add language to templates, based on the section they're within"
+    "Add language to templates, based on the section they're within",
+    supports_concurrent_edits="serial",
 )
 parser.add_argument(
     "--from",

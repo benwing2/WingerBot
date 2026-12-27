@@ -43,7 +43,8 @@ def process_text_on_page(p):
 
 
 parser = blib.create_argparser(
-    "Fix gender errors introduced by fix_ru_noun.py"
+    "Fix gender errors introduced by fix_ru_noun.py",
+    supports_concurrent_edits="serial",
 )
 parser.add_argument("--direcfile", help="File containing pages and warnings to process", required=True)
 args = parser.parse_args()

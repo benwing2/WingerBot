@@ -68,7 +68,7 @@ def process_text_on_page(p):
     return text, notes
 
 
-parser = blib.create_argparser("Fix broken Wikisource links")
+parser = blib.create_argparser("Fix broken Wikisource links", supports_concurrent_edits="serial")
 parser.add_argument("--direcfile", help="File containing regex substitutions of the form 'FROM ||| TO'", required=True)
 args = parser.parse_args()
 start, end = blib.parse_start_end(args.start, args.end)

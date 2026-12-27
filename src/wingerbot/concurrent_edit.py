@@ -625,12 +625,12 @@ def editing(args, site, report):
 
 def add_arguments(parser):
     parser.add_argument('--trace-concurrent', action='store_true', help='Immediate timestamped worker and HTTP diagnostics')
-    parser.add_argument('--jobs', type=int, choices=range(1, 4), default=None,
+    parser.add_argument('--jobs', type=int, choices=range(1, 51), default=None,
                         help='Concurrent page workers (experimental; omit for legacy path)')
     parser.add_argument('--serial-process', action='store_true',
                         help='Run page transformations in input order on the main thread; overlap saves only')
     parser.add_argument('--edit-journal', help='New JSONL edit ledger (must not exist unless resuming)')
     parser.add_argument('--resume-edits', action='store_true', help='Skip confirmed saves in ledger; same inputs only')
     parser.add_argument('--reviewed-uncertain', action='store_true', help='Allow revalidation of uncertain pages after manual review')
-    parser.add_argument('--edit-preload', type=int, choices=range(1, 51), metavar='N',
+    parser.add_argument('--edit-preload', type=int, choices=range(1, 501), metavar='N',
                         help='Preload up to 50 pages with revision and template metadata')

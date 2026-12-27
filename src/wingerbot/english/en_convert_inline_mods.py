@@ -552,7 +552,8 @@ def process_text_on_page(p):
 
 
 parser = blib.create_argparser(
-    "Convert {{en-noun}} and {{en-verb}} to use inline modifiers"
+    "Convert {{en-noun}} and {{en-verb}} to use inline modifiers",
+    supports_concurrent_edits="serial",
 )
 parser.add_argument(
     "--check-qual-canon", help="Instead of converting, canonicalize and output qualifiers", action="store_true"

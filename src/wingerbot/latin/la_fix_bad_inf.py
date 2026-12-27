@@ -124,6 +124,7 @@ From {{m|la|%s}}.
 
 parser = blib.create_argparser(
     "Fix Latin forms wrongly specified as infinitives that should be participles or gerunds",
+    supports_concurrent_edits="serial",
 )
 args = parser.parse_args()
 start, end = blib.parse_start_end(args.start, args.end)

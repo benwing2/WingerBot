@@ -139,6 +139,7 @@ def process_text_on_page(p):
 
 parser = blib.create_argparser(
     "Convert ==Pronunciation 1=== and ===Pronunciation 2=== pages of certain recognizable formats to more standard format",
+    supports_concurrent_edits="serial",
 )
 args = parser.parse_args()
 start, end = blib.parse_start_end(args.start, args.end)

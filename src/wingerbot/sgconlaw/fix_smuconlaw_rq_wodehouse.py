@@ -35,7 +35,8 @@ def process_text_on_page(p):
 
 if __name__ == "__main__":
     parser = blib.create_argparser(
-        "Fix params in RQ:Wodehouse Offing templates"
+        "Fix params in RQ:Wodehouse Offing templates",
+        supports_concurrent_edits="serial",
     )
     args = parser.parse_args()
     start, end = blib.parse_start_end(args.start, args.end)

@@ -40,6 +40,7 @@ def process_text_on_page(p):
 
 parser = blib.create_argparser(
     "Replace {{PAGENAME}} and {{SUBPAGENAME}} with {{pagename}} in specified templates",
+    supports_concurrent_edits="serial",
 )
 parser.add_argument(
     "--templates",

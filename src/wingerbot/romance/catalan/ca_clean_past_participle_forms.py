@@ -101,7 +101,7 @@ def process_text_on_page(p):
     return modsec.rebuild(secbody=secbody), notes
 
 
-parser = blib.create_argparser("Clean up Catalan past participle forms")
+parser = blib.create_argparser("Clean up Catalan past participle forms", supports_concurrent_edits="serial")
 args = parser.parse_args()
 start, end = blib.parse_start_end(args.start, args.end)
 

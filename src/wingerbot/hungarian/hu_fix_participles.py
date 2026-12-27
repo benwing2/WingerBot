@@ -58,6 +58,7 @@ def process_text_on_page(p):
 
 parser = blib.create_argparser(
     "Replace Hungarian 'verb form' with 'participle' in participle sections and maybe split verb forms from participles",
+    supports_concurrent_edits="serial",
 )
 parser.add_argument("--split-participle", action="store_true")
 args = parser.parse_args()

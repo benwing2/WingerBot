@@ -292,6 +292,7 @@ def process_text_on_page(p):
 
 parser = blib.create_argparser(
     "Add language to {{a}} and {{accent}} templates, based on the section it's within",
+    supports_concurrent_edits="serial",
 )
 parser.add_argument(
     "--skip-already-done", action="store_true", help="Skip if it looks like the lang code has already been added."

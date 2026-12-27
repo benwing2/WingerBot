@@ -50,7 +50,8 @@ def process_text_on_page(p):
 
 
 parser = blib.create_argparser(
-    "Lowercase Latin adjectives; use with find_regex.py"
+    "Lowercase Latin adjectives; use with find_regex.py",
+    supports_concurrent_edits="serial",
 )
 args = parser.parse_args()
 start, end = blib.parse_start_end(args.start, args.end)

@@ -63,6 +63,7 @@ def process_text_on_page(p):
 
 parser = blib.create_argparser(
     "Convert form_of_t and alt_form_of_t invocations in [[Module:form of]] to form_of_t in [[Module:form of/templates]]",
+    supports_concurrent_edits="serial",
 )
 args = parser.parse_args()
 start, end = blib.parse_start_end(args.start, args.end)

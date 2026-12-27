@@ -54,7 +54,7 @@ def process_text_on_page(p):
     return text, args.comment or "replace %s" % (", ".join("%s -> %s" % (f, t) for f, t in zipped_fromto))
 
 
-parser = blib.create_argparser("Search and replace on pages")
+parser = blib.create_argparser("Search and replace on pages", supports_concurrent_edits="serial")
 parser.add_argument(
     "-f",
     "--from",

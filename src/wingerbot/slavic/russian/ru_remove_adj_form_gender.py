@@ -31,7 +31,7 @@ def process_text_on_page(p):
     return modsec.rebuild(secbody=str(parsed)), notes
 
 
-parser = blib.create_argparser("Remove gender from Russian adjective forms")
+parser = blib.create_argparser("Remove gender from Russian adjective forms", supports_concurrent_edits="serial")
 args = parser.parse_args()
 start, end = blib.parse_start_end(args.start, args.end)
 

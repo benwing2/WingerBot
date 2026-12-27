@@ -2212,7 +2212,7 @@ def process_text_on_page(p):
     return str(parsed), notes
 
 
-parser = blib.create_argparser("rename {{quote-*}} params")
+parser = blib.create_argparser("rename {{quote-*}} params", supports_concurrent_edits="serial")
 parser.add_argument("--check-unhandled-params", action="store_true", help="Check for unhandled params")
 parser.add_argument(
     "--check-compound-pages", action="store_true", help="Check for possible compound pages like page=12-81"

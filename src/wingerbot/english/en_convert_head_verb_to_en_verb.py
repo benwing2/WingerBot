@@ -284,7 +284,8 @@ def process_text_on_page(p):
 
 
 parser = blib.create_argparser(
-    "Convert {{head|en|verb}} to {{en-verb}} with specified conjugation"
+    "Convert {{head|en|verb}} to {{en-verb}} with specified conjugation",
+    supports_concurrent_edits="serial",
 )
 parser.add_argument("--direcfile", help="File of conjugated verbs")
 parser.add_argument(

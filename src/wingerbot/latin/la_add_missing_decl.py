@@ -82,7 +82,7 @@ def process_text_on_page(p):
     return text, notes
 
 
-parser = blib.create_argparser("Add missing declension to Latin terms")
+parser = blib.create_argparser("Add missing declension to Latin terms", supports_concurrent_edits="serial")
 parser.add_argument("--direcfile", help="File of output directives from make_latin_missing_decl.py", required=True)
 args = parser.parse_args()
 start, end = blib.parse_start_end(args.start, args.end)

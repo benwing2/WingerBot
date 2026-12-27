@@ -172,6 +172,7 @@ def process_text_on_page(p):
 
 parser = blib.create_argparser(
     "Convert {{pl-pr/old}} to {{pl-pr}} and similarly for other Lechitic langs",
+    supports_concurrent_edits="serial",
 )
 args = parser.parse_args()
 start, end = blib.parse_start_end(args.start, args.end)

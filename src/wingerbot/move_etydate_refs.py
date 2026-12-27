@@ -78,7 +78,8 @@ def process_text_on_page(p):
 
 
 parser = blib.create_argparser(
-    "Move refs inside of {{etydate}} outside and after any period or comma"
+    "Move refs inside of {{etydate}} outside and after any period or comma",
+    supports_concurrent_edits="serial",
 )
 args = parser.parse_args()
 start, end = blib.parse_start_end(args.start, args.end)

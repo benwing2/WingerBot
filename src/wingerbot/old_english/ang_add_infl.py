@@ -173,7 +173,8 @@ def process_text_on_page(p):
 
 
 parser = blib.create_argparser(
-    "Find Old English noun/verb/adjective inflections or add new ones"
+    "Find Old English noun/verb/adjective inflections or add new ones",
+    supports_concurrent_edits="serial",
 )
 parser.add_argument("--pos", help="Part of speech (noun, proper noun, verb, adjective)")
 parser.add_argument("--new-infls", help="File of new inflections")

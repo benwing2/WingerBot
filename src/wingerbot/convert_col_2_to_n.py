@@ -47,7 +47,7 @@ def process_text_on_page(p):
     return str(parsed), notes
 
 
-parser = blib.create_argparser("Move 2= to n= in {{col}}")
+parser = blib.create_argparser("Move 2= to n= in {{col}}", supports_concurrent_edits="serial")
 args = parser.parse_args()
 start, end = blib.parse_start_end(args.start, args.end)
 

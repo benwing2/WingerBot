@@ -73,7 +73,8 @@ def process_text_on_page(p):
 
 
 parser = blib.create_argparser(
-    "Move {{wikipedia}} lines to top of etym section"
+    "Move {{wikipedia}} lines to top of etym section",
+    supports_concurrent_edits="serial",
 )
 parser.add_argument("--langname", help="Only do this language name (optional).")
 args = parser.parse_args()

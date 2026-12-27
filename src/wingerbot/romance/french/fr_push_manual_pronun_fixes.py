@@ -73,7 +73,8 @@ def process_text_on_page(p):
 
 
 parser = blib.create_argparser(
-    "Push manual {{fr-IPA}} replacements for {{IPA|fr}}"
+    "Push manual {{fr-IPA}} replacements for {{IPA|fr}}",
+    supports_concurrent_edits="serial",
 )
 parser.add_argument("--direcfile", help="File of directives", required=True)
 args = parser.parse_args()

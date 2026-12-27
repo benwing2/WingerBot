@@ -174,6 +174,7 @@ def process_text_on_page(p):
 
 parser = blib.create_argparser(
     "Clean up various form-of templates needing text moved outside of template into separate template",
+    supports_concurrent_edits="serial",
 )
 parser.add_argument("--move-dot", help="Move .= outside of template", action="store_true")
 args = parser.parse_args()

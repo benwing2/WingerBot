@@ -80,6 +80,7 @@ def process_text_on_page(p):
 
 parser = blib.create_argparser(
     "Fix Spanish, Galician or Portuguese gerunds to have {{head|LANG|gerund}}",
+    supports_concurrent_edits="serial",
 )
 parser.add_argument("--lang", choices=list(lang_to_name.keys()), required=True, help="Code of lang to do.")
 args = parser.parse_args()

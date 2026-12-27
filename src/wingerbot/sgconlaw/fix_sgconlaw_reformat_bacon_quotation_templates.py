@@ -67,7 +67,8 @@ def process_text_on_page(p):
 
 
 parser = blib.create_argparser(
-    "Rename and reformat Bacon quotation templates for [[User:Sgconlaw]]"
+    "Rename and reformat Bacon quotation templates for [[User:Sgconlaw]]",
+    supports_concurrent_edits="serial",
 )
 parser.add_argument(
     "--direcfile",

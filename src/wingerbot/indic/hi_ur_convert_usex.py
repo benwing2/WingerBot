@@ -58,7 +58,8 @@ def process_text_on_page(p):
 
 
 parser = blib.create_argparser(
-    "Convert {{hi-x}}/{{hi-usex}} and {{ur-x}} to {{uxa}}/{{ux}}/{{uxi}}"
+    "Convert {{hi-x}}/{{hi-usex}} and {{ur-x}} to {{uxa}}/{{ux}}/{{uxi}}",
+    supports_concurrent_edits="serial",
 )
 args = parser.parse_args()
 start, end = blib.parse_start_end(args.start, args.end)

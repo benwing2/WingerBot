@@ -1081,7 +1081,8 @@ def process_text_on_page(p):
 
 
 parser = blib.create_argparser(
-    "Convert {{pt-noun}} or {{pt-adj}} templates to new syntax"
+    "Convert {{pt-noun}} or {{pt-adj}} templates to new syntax",
+    supports_concurrent_edits="serial",
 )
 parser.add_argument("--do-nouns", action="store_true")
 parser.add_argument("--do-old-nouns", action="store_true", help="Only do nouns with old=1")

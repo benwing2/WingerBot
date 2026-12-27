@@ -39,7 +39,8 @@ def process_text_on_page(p):
 
 
 parser = blib.create_argparser(
-    "Extract specified entries or their converse from [[WT:RFVN]]"
+    "Extract specified entries or their converse from [[WT:RFVN]]",
+    supports_concurrent_edits="serial",
 )
 parser.add_argument("--regex", help="Regex used to match headers.", required=True)
 parser.add_argument(

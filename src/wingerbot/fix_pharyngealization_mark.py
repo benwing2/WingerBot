@@ -41,7 +41,8 @@ def process_text_on_page(p):
 
 
 parser = blib.create_argparser(
-    "Correct use of U+02C1 pharyngealization mark to U+02E4"
+    "Correct use of U+02C1 pharyngealization mark to U+02E4",
+    supports_concurrent_edits="serial",
 )
 args = parser.parse_args()
 start, end = blib.parse_start_end(args.start, args.end)

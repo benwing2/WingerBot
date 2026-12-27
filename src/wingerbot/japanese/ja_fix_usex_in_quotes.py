@@ -66,7 +66,7 @@ def process_text_on_page(p):
     return newtext, notes
 
 
-parser = blib.create_argparser("Move ja-usex calls outside of quote-*")
+parser = blib.create_argparser("Move ja-usex calls outside of quote-*", supports_concurrent_edits="serial")
 args = parser.parse_args()
 start, end = blib.parse_start_end(args.start, args.end)
 

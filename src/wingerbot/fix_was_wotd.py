@@ -17,7 +17,8 @@ def process_text_on_page(p):
 
 
 parser = blib.create_argparser(
-    "Rearrange {{was wotd}} to go after ==English=="
+    "Rearrange {{was wotd}} to go after ==English==",
+    supports_concurrent_edits="serial",
 )
 args = parser.parse_args()
 start, end = blib.parse_start_end(args.start, args.end)

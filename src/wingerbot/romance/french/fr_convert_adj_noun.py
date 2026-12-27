@@ -665,6 +665,7 @@ def process_text_on_page(p):
 
 parser = blib.create_argparser(
     "Remove redundant params in {{fr-noun}}/{{fr-adj}} or replace with shortcut(s)",
+    supports_concurrent_edits="serial",
 )
 parser.add_argument("--do-nouns", action="store_true")
 parser.add_argument("--do-adjectives", action="store_true")

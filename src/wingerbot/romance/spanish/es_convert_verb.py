@@ -380,7 +380,8 @@ def process_text_on_page(p):
 
 
 parser = blib.create_argparser(
-    "Convert {{es-verb}} templates to new format and remove redundant args"
+    "Convert {{es-verb}} templates to new format and remove redundant args",
+    supports_concurrent_edits="serial",
 )
 parser.add_argument("--add-attn", action="store_true", help="Add attn=1 to verbs missing args")
 args = parser.parse_args()

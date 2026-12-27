@@ -21,7 +21,7 @@ def process_text_on_page(p):
     return modsec.rebuild(secbody="".join(subsections)), notes
 
 
-parser = blib.create_argparser("put Anagrams last")
+parser = blib.create_argparser("put Anagrams last", supports_concurrent_edits="serial")
 parser.add_argument("--langname", required=True, help="Language name.")
 args = parser.parse_args()
 start, end = blib.parse_start_end(args.start, args.end)

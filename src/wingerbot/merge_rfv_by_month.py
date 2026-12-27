@@ -37,7 +37,7 @@ def process_text_on_page(p):
     return "".join(extracted_parts), "merge months"
 
 
-parser = blib.create_argparser("Merge months in [[WT:RFVN]] or similar")
+parser = blib.create_argparser("Merge months in [[WT:RFVN]] or similar", supports_concurrent_edits="serial")
 args = parser.parse_args()
 start, end = blib.parse_start_end(args.start, args.end)
 

@@ -39,6 +39,7 @@ def process_text_on_page(p):
 
 parser = blib.create_argparser(
     'Convert "literally X" expressions in the definition of a proverb into etymologies',
+    supports_concurrent_edits="serial",
 )
 args = parser.parse_args()
 start, end = blib.parse_start_end(args.start, args.end)

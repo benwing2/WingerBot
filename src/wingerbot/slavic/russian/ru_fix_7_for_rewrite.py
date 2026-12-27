@@ -59,7 +59,8 @@ def process_text_on_page(p):
 
 
 parser = blib.create_argparser(
-    "Rewrite class 7 verbs to correspond to module changes"
+    "Rewrite class 7 verbs to correspond to module changes",
+    supports_concurrent_edits="serial",
 )
 args = parser.parse_args()
 start, end = blib.parse_start_end(args.start, args.end)

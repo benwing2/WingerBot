@@ -111,7 +111,8 @@ def process_text_on_page(p):
 
 
 parser = blib.create_argparser(
-    "Templatize 'Hindustani' in Descendants sections and fix indentation"
+    "Templatize 'Hindustani' in Descendants sections and fix indentation",
+    supports_concurrent_edits="serial",
 )
 parser.add_argument("--langname", help="Only do this language name (optional).")
 args = parser.parse_args()

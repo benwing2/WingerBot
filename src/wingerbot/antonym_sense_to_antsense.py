@@ -32,7 +32,8 @@ def process_text_on_page(p):
 
 
 parser = blib.create_argparser(
-    "Convert {{sense}}/{{s}} to {{antsense}}/{{as}} in =Antonyms= sections"
+    "Convert {{sense}}/{{s}} to {{antsense}}/{{as}} in =Antonyms= sections",
+    supports_concurrent_edits="serial",
 )
 args = parser.parse_args()
 start, end = blib.parse_start_end(args.start, args.end)

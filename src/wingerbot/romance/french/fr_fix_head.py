@@ -183,7 +183,7 @@ def process_text_on_page(p):
     return str(parsed), notes
 
 
-parser = blib.create_argparser("Convert head|fr|* to fr-*")
+parser = blib.create_argparser("Convert head|fr|* to fr-*", supports_concurrent_edits="serial")
 parser.add_argument(
     "--fix-missing-plurals",
     action="store_true",
