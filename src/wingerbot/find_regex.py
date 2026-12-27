@@ -100,6 +100,8 @@ if __name__ == "__main__":
     if not args.regex and not args.text:
         raise ValueError("-e (--regex) must be given unless --text is given")
     if args.input_from_diff:
+        if args.preload:
+            parser.error("--preload requires live pages, not --input-from-diff")
         lines = open(args.input_from_diff, "r", encoding="utf-8")
         index_pagename_and_text = blib.yield_text_from_diff(lines, args.verbose)
         for _, (index, pagename, text) in blib.iter_items(

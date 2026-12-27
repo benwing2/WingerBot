@@ -53,10 +53,56 @@ class Metrics:
     def __init__(self):
         self.lock = threading.Lock()
         self.samples = defaultdict(list)
+        self.retry_attempts = Counter()
+        self.retry_recoveries = Counter()
+        self.backoff_counts = Counter()
+        self.warning_pages = {}
 
     def add(self, name, duration):
         with self.lock:
             self.samples[name].append(duration)
+
+    def retry_attempt(self, action, reason, title=None, filter_id=None):
+        """Count only additional HTTP attempts that reach the request call."""
+        with self.lock:
+            self.retry_attempts[(action, reason)] += 1
+            if reason == 'abusefilter-warning' and title is not None:
+                self.warning_pages.setdefault(title, (filter_id, 'no terminal page outcome'))
+
+    def retry_recovered(self, action, reasons):
+        """Count a successful HTTP operation once per distinct retry reason."""
+        with self.lock:
+            for reason in reasons:
+                self.retry_recoveries[(action, reason)] += 1
+
+    def requested_backoff(self, reason, delay):
+        with self.lock:
+            self.samples['backoff requested'].append(delay)
+            self.backoff_counts[reason] += 1
+
+    def page_outcome(self, title, status):
+        with self.lock:
+            if title in self.warning_pages:
+                identifier, _ = self.warning_pages[title]
+                self.warning_pages[title] = (identifier, status)
+
+    def report_retries(self, report):
+        if not self.retry_attempts and not self.backoff_counts:
+            report('Retry summary: no retries or backoffs')
+            return
+        report('Retry summary (actual additional HTTP attempts):')
+        if not self.retry_attempts:
+            report('  none')
+        for (action, reason), attempts in sorted(self.retry_attempts.items()):
+            recovered = self.retry_recoveries[(action, reason)]
+            report(f'  {action}, {reason}: attempts={attempts}, requests recovered={recovered}')
+        for title, (identifier, outcome) in sorted(self.warning_pages.items()):
+            detail = f' (filter {identifier})' if identifier is not None else ''
+            report(f'  {title} — abusefilter-warning{detail}, {outcome} after retry')
+        if self.backoff_counts:
+            report('Backoff summary (cooldown requests, may overlap):')
+            for reason, count in sorted(self.backoff_counts.items()):
+                report(f'  {reason}: {count}')
 
     def report(self, report):
         import math
@@ -381,10 +427,10 @@ class Sessions:
             if len(self.failures) >= 4:
                 raise StopRun(f'Network circuit breaker: {kind}; inspect in-flight edits')
 
-    def cooldown(self, delay):
+    def cooldown(self, delay, reason):
         self.backoff.defer(delay)
         if self.metrics is not None:
-            self.metrics.add('backoff requested', delay)
+            self.metrics.requested_backoff(reason, delay)
 
     def warning_retry_message(self, error):
         identifier = abusefilter_id(error)
@@ -422,11 +468,19 @@ class Sessions:
             # explicit server rejections and at most one warning acknowledgement.
             transport_retries = rejection_retries = 0
             warning_retried = False
+            pending_retry = None
+            retry_reasons = set()
             while True:
                 with self.request_slot():
                     started = time.monotonic()
                     try:
                         self.trace(f'HTTP start {operation}')
+                        if pending_retry is not None:
+                            reason, identifier = pending_retry
+                            retry_reasons.add(reason)
+                            if self.metrics is not None:
+                                self.metrics.retry_attempt(action, reason, getattr(local, 'title', None), identifier)
+                            pending_retry = None
                         response = session.request(*args, **kwargs)
                         self.trace(f'HTTP end {operation}: {response.status_code}')
                     except requests.exceptions.RequestException as exc:
@@ -437,13 +491,14 @@ class Sessions:
                             action in _READ_ACTIONS and isinstance(exc, (
                                 requests.exceptions.Timeout, requests.exceptions.ConnectionError)))
                         if safe and transport_retries < 2:
-                            self.cooldown(5 * 2 ** transport_retries)
+                            self.cooldown(5 * 2 ** transport_retries, kind)
                             transport_retries += 1
+                            pending_retry = (kind, None)
                             continue
                         if safe:
                             raise DeferredRequest(f'{operation}: {kind}; retries exhausted') from exc
                         if action == 'action=edit':
-                            self.cooldown(10)
+                            self.cooldown(10, kind)
                             raise AmbiguousEdit(f'{operation}: {kind}') from exc
                         raise StopRun(f'{operation}: {kind}') from exc
                     finally:
@@ -479,7 +534,8 @@ class Sessions:
                         delay = retry_delay(header, rejection_retries)
                         rejection_retries += 1
                         self.trace(f'HTTP retry {operation}: {code}, cooldown {delay:.1f}s')
-                        self.cooldown(delay)
+                        self.cooldown(delay, code)
+                        pending_retry = (code, None)
                         continue
 
                     # A gateway failure or a lost/malformed success response
@@ -493,11 +549,12 @@ class Sessions:
                         if action in _READ_ACTIONS:
                             if transport_retries >= 2:
                                 raise DeferredRequest(f'{operation}: {kind}; retries exhausted')
-                            self.cooldown(retry_delay(header, transport_retries))
+                            self.cooldown(retry_delay(header, transport_retries), kind)
                             transport_retries += 1
+                            pending_retry = (kind, None)
                             continue
                         if action == 'action=edit':
-                            self.cooldown(max(10, retry_delay(header, 0)))
+                            self.cooldown(max(10, retry_delay(header, 0)), kind)
                             raise AmbiguousEdit(f'{operation}: {kind}')
                         raise StopRun(f'{operation}: {kind}; stop and inspect')
 
@@ -523,6 +580,7 @@ class Sessions:
                                 if self.retry_abusefilter_warnings and not warning_retried and http_status == 200:
                                     warning_retried = True
                                     self.warning_retry_message(error)
+                                    pending_retry = (code, abusefilter_id(error))
                                     continue
                                 raise PageRejected(code, filter_id=abusefilter_id(error))
                             if code in _PAGE_REJECTIONS:
@@ -541,8 +599,10 @@ class Sessions:
                             # Unknown explicit failure might be an account or
                             # permission problem; do not assume it is local.
                             raise StopRun('Unknown edit failure; stop and inspect')
-                        self.cooldown(10)
+                        self.cooldown(10, 'missing edit result')
                         raise AmbiguousEdit('Missing or unexpected edit result')
+                    if self.metrics is not None and retry_reasons:
+                        self.metrics.retry_recovered(action, retry_reasons)
                     return response
         except (AmbiguousEdit, DeferredRequest, PageRejected):
             raise
@@ -737,6 +797,8 @@ class Pool:
         sys.stdout.write(out)
         sys.stderr.write(err)
         self.counts[status] += 1
+        if self.metrics is not None:
+            self.metrics.page_outcome(title, status)
         if status in _ATTENTION_STATUSES:
             self.attention.append((title, status, detail))
         if error:
@@ -802,6 +864,8 @@ class Pool:
                 self.report(f'Worker utilization: {100 * busy / capacity:.1f}%; '
                             f'HTTP request utilization: {100 * http / capacity:.1f}% '
                             f'({self.workers} slots)')
+        if self.metrics is not None:
+            self.metrics.report_retries(self.report)
         if self.attention:
             self.report(f'PAGES NEEDING ATTENTION ({len(self.attention)}):')
             for title, status, detail in self.attention:

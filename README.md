@@ -140,7 +140,7 @@ cp original-pages.txt replacement-pages.txt
 
 `-e`/`--regex` selects matching pages using Python regular expressions in multiline mode.
 Omit the regex with `--text` to retrieve all selected pages. Use `--stdin` with an XML dump
-for offline discovery, or `--preload 100` with an explicit live page list for faster retrieval.
+for offline discovery, or `--preload 100` with a live page source for faster retrieval.
 `--not` selects nonmatching text; `--only-first-match` limits match reporting.
 
 The output includes blocks like:
@@ -217,12 +217,34 @@ requests, but retain their original indices for range selection.
 
 Scripts using the shared live-page iterator (including `find_template.py` and `find_regex.py`)
 can use `--preload N`, where N is 1–500, to retrieve revision text in batches instead of
-one API request per page. It requires an explicit `--pages` or `--pagefile` source and cannot
-be combined with `--save`, `--jobs`, dump input, categories or references.
+one API request per page. The supported sources are the ordinary live page selections:
+
+- `--pages`, `--pagefile`, `--pages-from-find-regex`, `--pages-from-previous-output`
+- `--refs`, `--pages-and-refs`, including template-first ordering
+- `--cats`, `--category-file`, including recursive traversal and subcategory selection
+- `--prefix-pages` with `--prefix-namespace`, or namespace-only selection with `--namespaces`
+- `--specials`, `--contribs`, and script-defined default page, category or reference lists
+- Combinations of the above where supported by the shared iterator
 
 ```sh
 uv run src/wingerbot/find_regex.py --pagefile pages.txt --preload 500 --text > pages-export.txt
+uv run src/wingerbot/find_regex.py --refs 'Template:ux,Template:uxa' --preload 500 -e inline --text > inline-pages.txt
+uv run src/wingerbot/find_regex.py --cats 'English nouns' --preload 100 -e 'some pattern'
+uv run src/wingerbot/find_regex.py --prefix-pages 'pre' --prefix-namespace 0 --preload 100 --text
 ```
+
+This mode only preloads text and basic revision metadata, not template lists. The existing
+selection, page filters, deduplication, original indices, ranges and callback order are
+preserved; title-only filters are applied before downloading a batch. Mixed live sources
+can share a batch. The source enumeration itself still needs its normal API requests,
+and regex matching is local: `-e inline` does not restrict the pages downloaded from a
+reference list. The callbacks remain serial.
+
+`--preload` cannot be combined with `--save`, `--jobs`, offline text/dump input
+(or `find_regex.py --input-from-diff`), or a driver that requests no page text
+(e.g. title-only listing). For live concurrent editing use `--edit-preload` instead.
+As in the ordinary driver, prefix selection is paired with a namespace
+(e.g. `--prefix-namespace 0` for mainspace).
 
 Start with a smaller batch if pages are unusually large. In one 15,202-page retrieval test,
 batch size 500 took about 37 seconds; actual performance depends on page size and the server.
@@ -545,7 +567,28 @@ Concurrent page output is buffered per task and emitted as completed tasks are c
 not necessarily in input order. Multiple completed tasks may be collected together, and
 producer-side progress messages and Pywikibot's own messages can appear separately.
 Page numbers still refer to the original selection; use them rather than output position
-when reviewing logs. The legacy path and read-only `--preload` output order are unchanged.
+when reviewing logs. On the legacy and read-only `--preload` paths, callbacks remain serial in
+source order (source enumeration/progress messages may appear before a batch of callbacks).
+
+Concurrent runs also include a retry summary, including successful retries that do not
+belong in `PAGES NEEDING ATTENTION`. For example:
+
+```text
+Retry summary (actual additional HTTP attempts):
+  action=edit, abusefilter-warning: attempts=1, requests recovered=1
+  Wiktionary:Grease pit/2014/June — abusefilter-warning (filter 47), saved after retry
+  ...
+Backoff summary (cooldown requests, may overlap):
+  maxlag: 1
+```
+
+`attempts` counts additional HTTP calls actually attempted (not retries cancelled before
+transmission). `requests recovered` counts HTTP operations that subsequently returned an
+accepted response, once per distinct reason; multiple reasons can apply to the same request.
+The separate warning-page lines reflect the final page outcomes, not merely successful HTTP
+responses. Backoff counts include cooldowns for ambiguous edits that are not retried and are
+not counts of additional HTTP requests. The summary describes the concurrent HTTP wrapper,
+not retries in the legacy Pywikibot path. No retry or reconciliation policy is changed.
 
 Add `--trace-concurrent` to an explicit `--jobs` run to emit immediate, timestamped
 stderr events for parameter metadata warmup, preload batches, page starts/completions and

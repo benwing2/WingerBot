@@ -216,7 +216,7 @@ def main(argv=None):
 
         else:
             if args.preload:
-                parser.error("--preload requires explicit read-only live page sources; use --edit-preload with --jobs")
+                parser.error("--preload requires read-only live page sources, not directive-only input; use --edit-preload with --jobs")
             if args.jobs is not None and any(
                 getattr(args, flag, False) for flag in ("stdin", "find_regex", "begin_end", "find_regex_output")
             ):

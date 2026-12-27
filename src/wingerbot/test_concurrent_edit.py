@@ -587,6 +587,88 @@ class Tests(unittest.TestCase):
                 self.assertEqual('retrying the identical protected edit once' in err.getvalue(), retry)
                 self.assertFalse(sessions.stopped.is_set())
 
+    def test_warning_retry_is_reported_with_final_page_outcome(self):
+        from contextlib import redirect_stderr
+        from io import StringIO
+        from types import SimpleNamespace
+        warning = self.mock_response({'error': {'code': 'abusefilter-warning',
+            'abusefilter': {'id': '47'}}})
+        ok = self.mock_response({'edit': {'result': 'Success', 'newrevid': 2}})
+        for response, status in ((ok, 'saved'), (warning, 'rejected')):
+            with self.subTest(status=status), redirect_stderr(StringIO()):
+                metrics = Metrics()
+                sessions, session = self.mock_session(warning, response, metrics=metrics)
+                # One worker, with the fake HTTP session exposed to it.
+                sessions.local = SimpleNamespace(session=session)
+                reports = []
+                pool = Pool(1, sessions.stopped, reports.append, metrics)
+                def edit():
+                    sessions.request('POST', 'https://example.org/api.php', data='action=edit')
+                    return 'saved'
+                pool.submit('Wiktionary:Grease pit/2014/June', edit)
+                pool.finish()
+                self.assertEqual(pool.counts, {status: 1})
+                self.assertEqual(metrics.retry_attempts, {('action=edit', 'abusefilter-warning'): 1})
+                expected = 1 if status == 'saved' else 0
+                self.assertTrue(any(f'action=edit, abusefilter-warning: attempts=1, requests recovered={expected}'
+                                    in x for x in reports))
+                self.assertTrue(any(f'Wiktionary:Grease pit/2014/June — abusefilter-warning (filter 47), {status} after retry'
+                                    in x for x in reports))
+                self.assertEqual(metrics.backoff_counts, {})
+
+    def test_retry_summary_mixed_reasons_and_ambiguous_backoff(self):
+        from requests.exceptions import ConnectTimeout
+        from concurrent_edit import AmbiguousEdit
+        metrics = Metrics()
+        maxlag = self.mock_response({'error': {'code': 'maxlag'}}, headers={'Retry-After': '7'})
+        ok = self.mock_response({'query': {}})
+        sessions, session = self.mock_session(ConnectTimeout('timeout'), maxlag, ok, metrics=metrics)
+        self.assertIs(sessions.request('GET', 'https://example.org/api.php?action=query'), ok)
+        self.assertEqual(session.request.call_count, 3)
+        self.assertEqual(metrics.retry_attempts, {('action=query', 'ConnectTimeout'): 1,
+                                                  ('action=query', 'maxlag'): 1})
+        self.assertEqual(metrics.retry_recoveries, metrics.retry_attempts)
+        # A cooldown caused by an ambiguous write is NOT an HTTP retry.
+        bad = self.mock_response(ValueError('not json'), 502)
+        sessions, session = self.mock_session(bad, metrics=metrics)
+        with self.assertRaises(AmbiguousEdit):
+            sessions.request('POST', 'https://example.org/api.php', data='action=edit')
+        self.assertEqual(session.request.call_count, 1)
+        self.assertEqual(metrics.backoff_counts, {'ConnectTimeout': 1, 'maxlag': 1, 'HTTP 502': 1})
+        self.assertEqual(metrics.samples['backoff requested'], [5, 7, 10])
+        self.assertNotIn(('action=edit', 'HTTP 502'), metrics.retry_attempts)
+        reports = []
+        metrics.report_retries(reports.append)
+        self.assertTrue(any('action=query, maxlag: attempts=1, requests recovered=1' in x for x in reports))
+        self.assertTrue(any('HTTP 502: 1' in x for x in reports))
+
+    def test_retry_summary_exhausted_retries_and_distinct_request_counts(self):
+        from concurrent_edit import DeferredRequest
+        metrics = Metrics()
+        bad = self.mock_response(ValueError('not json'), 503)
+        ok = self.mock_response({'query': {}})
+        sessions, session = self.mock_session(bad, bad, ok, metrics=metrics)
+        self.assertIs(sessions.request('GET', 'https://example.org/api.php?action=query'), ok)
+        sessions, session = self.mock_session(bad, bad, bad, metrics=metrics)
+        with self.assertRaises(DeferredRequest):
+            sessions.request('GET', 'https://example.org/api.php?action=query')
+        self.assertEqual(metrics.retry_attempts, {('action=query', 'HTTP 503'): 4})
+        self.assertEqual(metrics.retry_recoveries, {('action=query', 'HTTP 503'): 1})
+        self.assertEqual(metrics.backoff_counts, {'HTTP 503': 4})
+
+    def test_retry_cancelled_prior_to_transmission_is_not_counted(self):
+        from concurrent_edit import NotSent
+        from unittest.mock import Mock
+        metrics = Metrics()
+        warning = self.mock_response({'error': {'code': 'abusefilter-warning'}})
+        sessions, session = self.mock_session(warning, metrics=metrics)
+        sessions.warning_retry_message = Mock(side_effect=lambda _: sessions.stopped.set())
+        with self.assertRaises(NotSent):
+            sessions.request('POST', 'https://example.org/api.php', data='action=edit')
+        self.assertEqual(session.request.call_count, 1)
+        self.assertEqual(metrics.retry_attempts, {})
+        self.assertEqual(metrics.retry_recoveries, {})
+
     def test_hard_rejections_and_conflicts_are_page_local(self):
         from concurrent_edit import PageRejected
         for code in ('abusefilter-disallowed', 'protectedpage', 'protectedtitle', 'cascadeprotected',

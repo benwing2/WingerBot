@@ -416,6 +416,160 @@ class PushFindRegexTests(unittest.TestCase):
             self.assertEqual(pool.counts, {'resumed-saved': 1})
             self.assertEqual(site.preloads, [])
 
+    def run_read_driver(self, site, callback, flags, **kwargs):
+        parser = self.blib.create_argparser('read test', no_beginning_line=True,
+                                            supports_concurrent_edits=True)
+        args = parser.parse_args(flags)
+        start, end = self.blib.parse_start_end(args.start, args.end)
+        with redirect_stdout(StringIO()) as out, redirect_stderr(StringIO()), \
+                patch.object(self.blib, 'site', site):
+            self.blib.do_pagefile_cats_refs(args, start, end, callback, **kwargs)
+        return out.getvalue()
+
+    def test_read_preload_mixed_live_sources_and_filters(self):
+        site = FakeSite(dict.fromkeys(('a', 'b', 'c', 'd', 'skip', 'e'), 'old'))
+        calls = []
+        filters = []
+        class CategoryPage(FakePage):
+            pass
+        def categories(cat, start, end, *, seen, **kwargs):
+            self.assertTrue(kwargs['recurse'])
+            for index, title in ((4, 'a'), (5, 'b'), (6, 'skip')):
+                if title not in seen:
+                    seen.add(title)
+                    yield index, CategoryPage(site, title)
+        def refs(ref, start, end, **kwargs):
+            self.assertTrue(kwargs['templates_first'])
+            for index, title in ((7, 'b'), (8, 'c'), (9, 'd')):
+                yield index, FakePage(site, title)
+        def filter_pages(title):
+            filters.append(title)
+            return title != 'skip'
+        def callback(p):
+            self.assertIs(current_thread(), main_thread())
+            self.assertTrue(p.page.loaded)
+            self.assertEqual(p.text, 'old')
+            calls.append((p.index, p.title, type(p.page)))
+        with TemporaryDirectory() as directory:
+            catfile = Path(directory) / 'cats.txt'
+            catfile.write_text('Y\n', encoding='utf-8')
+            with patch.object(self.blib, 'cat_articles', categories), patch.object(self.blib, 'references', refs):
+                self.run_read_driver(site, callback,
+                    ['--pages', 'e', '--cats', 'X', '--category-file', str(catfile),
+                     '--refs', 'Template:Y', '--recursive', '--templates-first', '--preload', '3'],
+                    filter_pages=filter_pages)
+        self.assertEqual(site.preloads, [(('e', 'a', 'b'), 3, False), (('c', 'd'), 3, False)])
+        self.assertEqual(calls, [(1, 'e', FakePage), (4, 'a', CategoryPage),
+                                (5, 'b', CategoryPage), (8, 'c', FakePage), (9, 'd', FakePage)])
+        self.assertEqual(filters, ['e', 'a', 'b', 'skip', 'c', 'd'])
+        self.assertEqual(site.saves, [])
+
+    def test_read_preload_remaining_live_sources(self):
+        site = FakeSite(dict.fromkeys(('a', 'b', 'c', 'd', 'e', 'f'), 'old'))
+        calls = []
+        def callback(p):
+            calls.append((p.index, p.title))
+        def refs(ref, start, end, **kwargs):
+            self.assertTrue(kwargs['include_page'])
+            yield 4, FakePage(site, 'b')
+        def specials(*args, **kwargs):
+            yield 6, FakePage(site, 'c')
+        def contribs(*args, **kwargs):
+            yield 7, {'title': 'd'}
+        def prefix(prefix, start, end, namespace, **kwargs):
+            self.assertEqual(prefix, 'foo')
+            self.assertEqual(namespace, '0')
+            yield 8, FakePage(site, 'e')
+        with TemporaryDirectory() as directory:
+            previous = Path(directory) / 'previous'
+            previous.write_text('Page 3 a: sample output\n', encoding='utf-8')
+            find_regex = Path(directory) / 'find-regex'
+            find_regex.write_text('Page 11 f: -------- begin text --------\nold\n-------- end text --------\n',
+                                  encoding='utf-8')
+            with patch.object(self.blib, 'references', refs), patch.object(self.blib, 'query_special_pages', specials), \
+                    patch.object(self.blib, 'query_usercontribs', contribs), patch.object(self.blib, 'prefix_pages', prefix):
+                self.run_read_driver(site, callback, [
+                    '--pages-from-previous-output', str(previous), '--pages-from-find-regex', str(find_regex),
+                    '--pages-and-refs', 'Template:X', '--specials', 'X', '--contribs', 'User',
+                    '--prefix-pages', 'foo', '--prefix-namespace', '0', '--preload', '4'])
+        self.assertEqual(site.preloads, [(('f', 'a', 'b', 'c'), 4, False), (('d', 'e'), 4, False)])
+        self.assertEqual(calls, [(11, 'f'), (3, 'a'), (4, 'b'), (6, 'c'), (7, 'd'), (8, 'e')])
+
+    def test_read_preload_default_sources_and_range(self):
+        site = FakeSite(dict.fromkeys(('a', 'b', 'c', 'd'), 'old'))
+        calls = []
+        def categories(cat, start, end, *, seen, **kwargs):
+            for index, page in self.blib.iter_items([FakePage(site, 'c'), FakePage(site, 'd')], start, end):
+                if page.title() not in seen:
+                    seen.add(page.title())
+                    yield index, page
+        with patch.object(self.blib, 'cat_articles', categories):
+            self.run_read_driver(site, lambda p: calls.append((p.index, p.title)),
+                ['--preload', '10', '2', '2'], default_pages=['a', 'b'], default_cats=['X'])
+        self.assertEqual(site.preloads, [(('b', 'd'), 10, False)])
+        self.assertEqual(calls, [(2, 'b'), (2, 'd')])
+
+    def test_read_preload_namespace_only(self):
+        site = FakeSite({'a': 'old'})
+        calls = []
+        def prefix(prefix, start, end, namespace, **kwargs):
+            self.assertIsNone(prefix)
+            self.assertEqual(namespace, 0)
+            yield 1, FakePage(site, 'a')
+        with patch.object(self.blib, 'prefix_pages', prefix), \
+                patch.object(FakePage, 'namespace', lambda self: SimpleNamespace(id=0), create=True):
+            self.run_read_driver(site, lambda p: calls.append(p.title), ['--namespaces', '0', '--preload', '5'])
+        self.assertEqual(site.preloads, [(('a',), 5, False)])
+        self.assertEqual(calls, ['a'])
+
+    def test_read_preload_no_track_seen_duplicate(self):
+        site = FakeSite({'a': 'old', 'b': 'old'})
+        calls = []
+        def callback(p):
+            calls.append((p.index, p.title, p.text))
+            return 'changed', 'test'
+        self.run_read_driver(site, callback, ['--pages', 'a,b,a', '--no-track-seen', '--preload', '5'])
+        self.assertEqual(site.preloads, [(('a', 'b'), 5, False), (('a',), 5, False)])
+        self.assertEqual(calls, [(1, 'a', 'old'), (2, 'b', 'old'), (3, 'a', 'old')])
+        self.assertEqual(site.saves, [])
+
+    def test_read_preload_find_regex_output(self):
+        site = FakeSite({'a': 'old'})
+        output = self.run_read_driver(site, lambda p: (p.text + '!', 'test'),
+                                      ['--pages', 'a', '--preload', '10', '--find-regex-output'])
+        self.assertIn('Page 1 a: -------- begin text --------\nold!\n-------- end text --------', output)
+        self.assertEqual(site.preloads, [(('a',), 10, False)])
+        self.assertEqual(site.saves, [])
+
+    def test_read_preload_find_regex_cli_matches_legacy(self):
+        import runpy
+        outputs = []
+        for preload in ([], ['--preload', '2']):
+            site = FakeSite({'a': 'inline=1', 'b': 'other', 'c': 'inline=1 again'})
+            def refs(*args, **kwargs):
+                yield from enumerate((FakePage(site, title) for title in ('a', 'b', 'c')), 1)
+            with redirect_stdout(StringIO()) as out, redirect_stderr(StringIO()), \
+                    patch.object(self.blib, 'site', site), patch.object(self.blib, 'references', refs), \
+                    patch.object(sys, 'argv', ['find_regex.py', '--refs', 'Template:X', '-e', 'inline',
+                                               '--text', *preload]):
+                runpy.run_module('wingerbot.find_regex', run_name='__main__')
+            outputs.append([line for line in out.getvalue().splitlines()
+                            if not line.startswith(('Beginning at ', 'Elapsed time: ', 'Ending at '))])
+            self.assertEqual(site.preloads, [(('a', 'b'), 2, False), (('c',), 2, False)] if preload else [])
+        self.assertEqual(outputs[0], outputs[1])
+        self.assertIn('Page 1 a: Found match for regex: inline', outputs[1])
+        self.assertIn('Page 3 c: Found match for regex: inline', outputs[1])
+
+    def test_read_preload_rejects_non_live_or_title_only_modes(self):
+        site = FakeSite({'a': 'old'})
+        for more in (['--save'], ['--jobs', '2'], ['--stdin'], ['--find-regex'], ['--begin-end']):
+            with self.subTest(more=more), self.assertRaisesRegex(ValueError, 'read-only live'):
+                self.run_read_driver(site, lambda _: self.fail('called'), ['--pages', 'a', '--preload', '2', *more])
+        with self.assertRaisesRegex(ValueError, 'fetching page text'):
+            self.run_read_driver(site, lambda _: self.fail('called'),
+                                 ['--pages', 'a', '--preload', '2'], no_fetch_text=True)
+        self.assertEqual(site.preloads, [])
+
     def test_preload_mixed_categories_refs_filters_and_indices(self):
         site = FakeSite({name: 'old' for name in ('a', 'b', 'c', 'd', 'skip')})
         calls, filtered = [], []

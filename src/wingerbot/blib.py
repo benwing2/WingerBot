@@ -1470,7 +1470,7 @@ def create_argparser(
             action="store_true",
         )
     parser.add_argument("--preload", type=int, choices=range(1, 501), metavar="N",
-                        help="Batch live --pages/--pagefile reads (read-only, no --jobs)")
+                        help="Batch reads from live page sources (read-only, no --jobs)")
     if supports_concurrent_edits:
         concurrent_edit.add_arguments(parser)
         if supports_concurrent_edits == "serial":
@@ -1616,7 +1616,7 @@ def do_handle_stdin_retval(args, retval, text, prev_comment, pagemsg, output_for
 # If `process_index` is given, it should be a function of one argument that will process the page index prior to
 # displaying messages with that index. The passed-in index will be an integer or string and the return value should be
 # the same. This can be used e.g. to create multi-level indices.
-def iter_preloaded_pages(items, batch_size, get_title, *, edit_pool=None, templates=False):
+def iter_preloaded_pages(items, batch_size, get_title, *, edit_pool=None, templates=False, get_page=None):
     """Yield (original item, fully preloaded Page) in input order.
 
     Items can carry indices, per-page callbacks or replacement text; the
@@ -1627,7 +1627,9 @@ def iter_preloaded_pages(items, batch_size, get_title, *, edit_pool=None, templa
 
     def pending_items():
         for item in items:
-            page = Page(site, get_title(item))
+            # Read-only traversal preserves the source Page (including
+            # subclasses such as Category); editing still uses a fresh Page.
+            page = get_page(item) if get_page is not None else Page(site, get_title(item))
             # Normalize with Page.title(), exactly as the submission path does.
             # In particular, an underscore spelling in a directive file must
             # match the canonical title recorded in the journal.
@@ -1652,21 +1654,24 @@ def iter_preloaded_pages(items, batch_size, get_title, *, edit_pool=None, templa
 
 def do_pagefile_cats_refs(args, *pos, **kwargs):
     concurrent_edit.validate_arguments(args)
+    # no_fetch_text is the seventh positional argument after args.
+    no_fetch_text = kwargs.get("no_fetch_text") or (len(pos) > 6 and pos[6])
     if getattr(args, "preload", None):
-        if (args.save or getattr(args, "jobs", None) is not None or not (args.pages or args.pagefile) or
-            getattr(args, "prefix_pages", "-") != "-" or any(getattr(args, flag, None) for flag in (
-                "stdin", "find_regex", "begin_end", "cats", "category_file", "refs", "pages_and_refs", "specials", "contribs",
-                "prefix_namespace", "namespaces", "pages_from_find_regex", "pages_from_previous_output"))
+        if args.save or getattr(args, "jobs", None) is not None or any(
+            getattr(args, flag, False) for flag in ("stdin", "find_regex", "begin_end")
         ):
-            raise ValueError("--preload requires read-only live --pages or --pagefile without --jobs")
+            raise ValueError("--preload requires read-only live page sources without --save or --jobs")
+        if no_fetch_text:
+            raise ValueError("--preload requires fetching page text; omit it for title-only enumeration")
+        if getattr(args, "prefix_pages", "-") != "-" and not getattr(args, "prefix_namespace", None):
+            raise ValueError("--prefix-pages requires --prefix-namespace (e.g. 0 for mainspace)")
     if getattr(args, "jobs", None) is None:
         return _do_pagefile_cats_refs(args, *pos, **kwargs)
     if any(getattr(args, flag, False) for flag in ("stdin", "find_regex", "begin_end", "find_regex_output")):
         raise ValueError("Concurrent mode supports live page sources only")
     if getattr(args, "no_track_seen", False):
         raise ValueError("Concurrent editing requires tracking seen pages")
-    # no_fetch_text is the seventh positional argument after args in _do_pagefile_cats_refs.
-    if kwargs.get("no_fetch_text") or (len(pos) > 6 and pos[6]):
+    if no_fetch_text:
         raise ValueError("Concurrent editing requires fetching the full base revision")
     with concurrent_edit.editing(args, site, errmsg) as pool:
         _do_pagefile_cats_refs(args, *pos, **kwargs, edit_pool=pool)
@@ -1810,27 +1815,39 @@ def _do_pagefile_cats_refs(
         if page_should_be_filtered_out(pagetitle, errandpagemsg):
             return
 
-        if edit_preload:
+        if preload_size:
             # Skip confirmed saves before filling the local batch, so even
             # sparse unfinished pages are packed into full preload requests.
             if edit_pool is not None and edit_pool.skip_confirmed(pagetitle):
                 return
-            pending_preload.append((index, pagetitle))
-            if len(pending_preload) >= edit_preload:
+            # With --no-track-seen, repeated read-only pages must not share
+            # one mutable Page object from preloadpages' title deduplication.
+            if read_preload and pagetitle in pending_titles:
+                flush_preload()
+            pending_preload.append((index, page if read_preload else pagetitle))
+            if read_preload:
+                pending_titles.add(pagetitle)
+            if len(pending_preload) >= preload_size:
                 flush_preload()
         else:
             dispatch_page(index, page)
 
     edit_preload = getattr(args, "edit_preload", None)
+    read_preload = getattr(args, "preload", None)
+    preload_size = edit_preload or read_preload
     pending_preload = []
+    pending_titles = set()
 
     def flush_preload():
         if not pending_preload:
             return
         batch = pending_preload[:]
         pending_preload.clear()
+        pending_titles.clear()
         for (index, _), page in iter_preloaded_pages(
-            batch, edit_preload, lambda item: item[1], edit_pool=edit_pool, templates=True,
+            batch, preload_size, lambda item: item[1].title() if read_preload else item[1],
+            edit_pool=edit_pool, templates=bool(edit_preload),
+            get_page=(lambda item: item[1]) if read_preload else None,
         ):
             dispatch_page(index, page, preloaded=True)
 
@@ -1847,12 +1864,12 @@ def _do_pagefile_cats_refs(
             pagetext = p.text if edit_pool is not None else (safe_page_text(p.page, p.errandmsg) if not no_fetch_text else "")
             return do_process_text_on_page(p.index, p.title, pagetext, p.page, None, p.msg,
                                            concurrent_page_exists=p.concurrent_page_exists,
-                                           already_filtered=edit_pool is not None)
+                                           already_filtered=edit_pool is not None or preloaded)
 
         if args.find_regex_output:
             # We are reading from Wiktionary but asked to output in find_regex format.
-            retval = do_process_page(ProcessPageParams(args, index, page, ""))
             pagetext = safe_page_text(page, errandpagemsg) if not no_fetch_text else ""
+            retval = do_process_page(ProcessPageParams(args, index, pagetitle, pagetext, page=page))
             do_handle_stdin_retval(args, retval, pagetext, None, pagemsg, output_format="find-regex")
         else:
             if edit_pool is not None:
@@ -1931,22 +1948,6 @@ def _do_pagefile_cats_refs(
                 do_handle_stdin_retval(args, retval, text, None, pagemsg, output_format=None)
 
             parse_dump(sys.stdin, do_process_stdin_dump_text_on_page, start, end)
-
-    elif getattr(args, "preload", None):
-        # Read-only explicit page lists.
-        batch_size = args.preload
-
-        def preload_items(items):
-            for (index, _), page in iter_preloaded_pages(
-                items, batch_size, lambda item: item[1],
-                templates=False,
-            ):
-                process_pywikibot_page(index, page)
-
-        if args.pages:
-            preload_items(iter_items(split_arg(args.pages, canonicalize=canonicalize_pagename), start, end))
-        if args.pagefile:
-            preload_items(iter_items_from_file(args.pagefile, start, end, canonicalize=canonicalize_pagename))
 
     elif args_has_non_default_pages(args):
         args_filter_cats = args.filter_cats
