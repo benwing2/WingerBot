@@ -233,23 +233,86 @@ def retry_delay(header, attempt):
     return delay
 
 
+# These statuses indicate that the previous run could not establish whether
+# an edit reached the wiki; none is proof that the edit failed.
+_UNCERTAIN_STATUS_GUIDANCE = {
+    'started': 'Run interrupted before a terminal outcome was recorded.',
+    'failed-or-uncertain': 'An error or cancellation occurred; the save may or may not have reached the wiki.',
+    'uncertain': 'Reconciliation could not confirm the intended save (original state observed or read failed).',
+    'uncertain-conflict': 'Reconciliation found a different live revision or text; inspect intervening edits carefully.',
+}
+_SAVED_STATUSES = {'saved', 'recovered-saved'}
+
+
+def resume_review_message(path, uncertain):
+    lines = [
+        f'{len(uncertain)} uncertain pages require review before resuming.',
+        f'Journal: {path}',
+        'PAGES REQUIRING REVIEW (latest journal status per page):',
+    ]
+    for title, record in uncertain.items():
+        status = record['status']
+        detail = record.get('detail')
+        lines.append(f"  {title}: {status}" + (f" — {detail}" if detail else ""))
+    lines.append('What the statuses mean:')
+    for status, description in _UNCERTAIN_STATUS_GUIDANCE.items():
+        if any(record['status'] == status for record in uncertain.values()):
+            lines.append(f'  {status}: {description}')
+    lines.extend([
+        'Review the live wikitext and revision history/diffs for each page:',
+        '  - First make sure the previous run and any outstanding requests have finished.',
+        '  - If the intended edit is confirmed saved (or the intended result is already present),',
+        "    add --confirmed-saved 'PAGE TITLE' for that page (repeat for each confirmed save).",
+        '    The journal will record your confirmation and resume will skip that page.',
+        '  - If the edit did NOT save and is still appropriate on the current revision, leave',
+        '    the page unconfirmed. Resume will fetch it again and re-run the transformation.',
+        '  - If there have been intervening edits, inspect their diffs and check that re-running',
+        '    the original transformation is still safe. If not, resolve it manually; only',
+        '    confirm saved if the desired result is present or the edit really did save.',
+        '    If a page must instead be omitted, prepare a new selection and journal.',
+        '    Do not resume while an outcome is still unknown.',
+        'After reviewing ALL listed pages, repeat the original command with --resume-edits',
+        'and --reviewed-uncertain, plus any --confirmed-saved options. Keep the same journal',
+        'and original run inputs. Normal revision checks still apply to pages being retried.',
+    ])
+    return '\n'.join(lines)
+
+
 class Journal:
     """Append-only run ledger; resume only confirmed saves, using the same inputs."""
-    def __init__(self, path, resume=False, reviewed=False):
+    def __init__(self, path, resume=False, reviewed=False, confirmed_saved=()):
         self.saved = set()
         self.lock = threading.Lock()
+        confirmations = []
+        if confirmed_saved and not (resume and reviewed):
+            raise ValueError('--confirmed-saved requires --resume-edits and --reviewed-uncertain')
         if resume:
             last = {}
             with open(path, encoding='utf-8') as f:
                 for line in f:
                     record = json.loads(line)
-                    last[record['title']] = record['status']
-                    if record['status'] in {'saved', 'recovered-saved'}:
-                        self.saved.add(record['title'])
-            uncertain = [title for title, status in last.items() if status in {'started', 'failed-or-uncertain', 'uncertain', 'uncertain-conflict'}]
+                    last[record['title']] = record
+            self.saved = {title for title, record in last.items() if record['status'] in _SAVED_STATUSES}
+            uncertain = {title: record for title, record in last.items()
+                         if record['status'] in _UNCERTAIN_STATUS_GUIDANCE}
             if uncertain and not reviewed:
-                raise ValueError(f'{len(uncertain)} uncertain pages; inspect ledger and live revisions before --reviewed-uncertain')
+                raise ValueError(resume_review_message(path, uncertain))
+            # Validate every supplied title before writing anything. Accept an
+            # already saved title as a no-op so repeating the command is safe.
+            for title in dict.fromkeys(confirmed_saved):
+                if title in uncertain:
+                    confirmations.append(title)
+                elif title not in self.saved:
+                    raise ValueError(f'--confirmed-saved title {title!r} is not an uncertain or saved '
+                                     'page in this journal; use its exact journal title')
         self.file = open(path, 'a' if resume else 'x', encoding='utf-8')
+        try:
+            for title in confirmations:
+                self.record(title, 'recovered-saved', 'Manually confirmed by operator on resume')
+                self.saved.add(title)
+        except BaseException:
+            self.file.close()
+            raise
 
     def record(self, title, status, detail=None):
         record = {'title': title, 'status': status}
@@ -744,6 +807,9 @@ def validate_arguments(args):
     jobs = getattr(args, "jobs", None)
     if getattr(args, "reviewed_uncertain", False) and not getattr(args, "resume_edits", False):
         raise ValueError("--reviewed-uncertain requires --resume-edits")
+    if getattr(args, "confirmed_saved", None) and not (
+            getattr(args, "resume_edits", False) and getattr(args, "reviewed_uncertain", False)):
+        raise ValueError("--confirmed-saved requires --resume-edits and --reviewed-uncertain")
     if getattr(args, "resume_edits", False) and not getattr(args, "edit_journal", None):
         raise ValueError("--resume-edits requires --edit-journal")
     if getattr(args, "edit_journal", None) and (jobs is None or not args.save):
@@ -785,7 +851,8 @@ def editing(args, site, report):
     tracer = Trace(getattr(args, "trace_concurrent", False))
     sessions = Sessions(original, stopped, metrics, tracer, max_requests=args.jobs,
                         retry_abusefilter_warnings=not getattr(args, 'skip_abusefilter_warnings', False))
-    journal = Journal(args.edit_journal, args.resume_edits, args.reviewed_uncertain) if args.edit_journal else None
+    journal = Journal(args.edit_journal, args.resume_edits, args.reviewed_uncertain,
+                      getattr(args, 'confirmed_saved', None) or ()) if args.edit_journal else None
     pool = Pool(args.jobs, stopped, report, metrics, journal, tracer,
                 stop_on_page_failure=getattr(args, 'stop_on_page_failure', False))
     http.session = sessions
@@ -826,6 +893,8 @@ def add_arguments(parser):
                         help='Skip warning-only filter rejections instead of acknowledging once')
     parser.add_argument('--stop-on-page-failure', action='store_true',
                         help='Stop after a rejected, conflicting, deferred or uncertain page')
+    parser.add_argument('--confirmed-saved', action='append', default=[], metavar='TITLE',
+                        help='On reviewed resume, mark this exact journal title as already saved (repeatable)')
     parser.add_argument('--resume-edits', action='store_true', help='Skip confirmed saves in ledger; same inputs only')
     parser.add_argument('--reviewed-uncertain', action='store_true', help='Allow revalidation of uncertain pages after manual review')
     parser.add_argument('--edit-preload', type=int, choices=range(1, 501), metavar='N',

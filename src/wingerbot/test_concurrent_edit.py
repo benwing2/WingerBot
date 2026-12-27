@@ -150,6 +150,108 @@ class Tests(unittest.TestCase):
             self.assertEqual(pool.counts['saved'], 1)
             journal.close()
 
+    def test_resume_review_lists_latest_status_and_instructions(self):
+        from tempfile import TemporaryDirectory
+        from pathlib import Path
+        with TemporaryDirectory() as directory:
+            path = Path(directory) / 'edits.jsonl'
+            journal = Journal(path)
+            journal.record('done', 'started')
+            journal.record('done', 'saved')
+            journal.record('усын', 'started')
+            journal.record('усын', 'failed-or-uncertain', 'request not sent')
+            journal.record('Wiktionary:Grease pit/2014/June', 'failed-or-uncertain')
+            journal.record('without terminal status', 'started')
+            journal.record('incomplete reconciliation', 'uncertain')
+            journal.record('intervening edit', 'uncertain-conflict')
+            journal.record('explicit rejection', 'rejected')
+            journal.close()
+            before = path.read_bytes()
+            with self.assertRaises(ValueError) as cm:
+                Journal(path, resume=True)
+            message = str(cm.exception)
+            self.assertIn('5 uncertain pages require review', message)
+            self.assertIn('усын: failed-or-uncertain — request not sent', message)
+            self.assertIn('Wiktionary:Grease pit/2014/June: failed-or-uncertain', message)
+            self.assertIn('without terminal status: started', message)
+            self.assertIn('incomplete reconciliation: uncertain', message)
+            self.assertIn('intervening edit: uncertain-conflict', message)
+            self.assertNotIn('done: ', message)
+            self.assertNotIn('explicit rejection: ', message)
+            self.assertIn('revision history/diffs', message)
+            self.assertIn('--confirmed-saved', message)
+            self.assertIn('--reviewed-uncertain', message)
+            self.assertIn('did NOT save', message)
+            self.assertEqual(path.read_bytes(), before)
+
+    def test_resume_manually_confirmed_saves(self):
+        import json
+        from tempfile import TemporaryDirectory
+        from pathlib import Path
+        with TemporaryDirectory() as directory:
+            path = Path(directory) / 'edits.jsonl'
+            journal = Journal(path)
+            journal.record('saved before', 'saved')
+            journal.record('усын', 'failed-or-uncertain')
+            journal.record('retry me', 'uncertain')
+            journal.record('not saved', 'rejected')
+            journal.close()
+            before = path.read_bytes()
+            for title in ('typo', 'not saved'):
+                with self.assertRaisesRegex(ValueError, 'exact journal title'):
+                    Journal(path, resume=True, reviewed=True, confirmed_saved=['усын', title])
+                self.assertEqual(path.read_bytes(), before)
+            with self.assertRaisesRegex(ValueError, 'requires --resume-edits and --reviewed-uncertain'):
+                Journal(path, resume=True, confirmed_saved=['усын'])
+            self.assertEqual(path.read_bytes(), before)
+            journal = Journal(path, resume=True, reviewed=True, confirmed_saved=['усын', 'усын', 'saved before'])
+            self.assertEqual(journal.saved, {'усын', 'saved before'})
+            pool = Pool(1, threading.Event(), lambda _: None, journal=journal)
+            pool.submit('усын', lambda: self.fail('manually confirmed save repeated'))
+            pool.submit('saved before', lambda: self.fail('confirmed save repeated'))
+            pool.submit('retry me', lambda: 'saved')
+            pool.finish()
+            self.assertEqual(pool.counts, {'resumed-saved': 2, 'saved': 1})
+            journal.close()
+            records = [json.loads(line) for line in path.read_text(encoding='utf-8').splitlines()]
+            confirmed = [r for r in records if r['title'] == 'усын' and r['status'] == 'recovered-saved']
+            self.assertEqual(len(confirmed), 1)
+            self.assertIn('Manually confirmed', confirmed[0]['detail'])
+            before = path.read_bytes()
+            # Repeating the same command does not add a duplicate confirmation.
+            journal = Journal(path, resume=True, reviewed=True, confirmed_saved=['усын'])
+            self.assertEqual(journal.saved, {'усын', 'saved before', 'retry me'})
+            journal.close()
+            self.assertEqual(path.read_bytes(), before)
+
+    def test_resume_uses_latest_record_for_saved_set(self):
+        from tempfile import TemporaryDirectory
+        from pathlib import Path
+        with TemporaryDirectory() as directory:
+            path = Path(directory) / 'edits.jsonl'
+            journal = Journal(path)
+            journal.record('a', 'saved')
+            journal.record('a', 'uncertain')
+            journal.close()
+            journal = Journal(path, resume=True, reviewed=True)
+            self.assertNotIn('a', journal.saved)
+            journal.close()
+
+    def test_confirmed_saved_cli_validation(self):
+        from argparse import ArgumentParser
+        from concurrent_edit import add_arguments, validate_arguments
+        parser = ArgumentParser()
+        parser.add_argument('--save', action='store_true')
+        add_arguments(parser)
+        base = ['--jobs', '2', '--save', '--edit-journal', 'ledger']
+        for more in ([], ['--resume-edits']):
+            with self.assertRaisesRegex(ValueError, '--confirmed-saved requires'):
+                validate_arguments(parser.parse_args(base + more + ['--confirmed-saved', 'a']))
+        args = parser.parse_args(base + ['--resume-edits', '--reviewed-uncertain',
+                                          '--confirmed-saved', 'усын', '--confirmed-saved', 'Title with spaces'])
+        validate_arguments(args)
+        self.assertEqual(args.confirmed_saved, ['усын', 'Title with spaces'])
+
     def test_backoff_cancel(self):
         stopped = threading.Event()
         backoff = Backoff(stopped)

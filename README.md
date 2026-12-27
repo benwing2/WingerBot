@@ -404,13 +404,35 @@ are skipped; other selected pages are revalidated against live text. Keep the sa
 account, original/replacement files, transformation and selection arguments: the ledger
 stores titles and statuses, not fingerprints of inputs or the target wiki.
 
-If a page's last record is `started`, `failed-or-uncertain`, `uncertain` or `uncertain-conflict`, resumption is blocked until
-you inspect its live revision/history. After reviewing all such pages, add
-`--reviewed-uncertain` together with `--resume-edits` to permit revalidation. This flag is
-not proof that an edit failed and does not override normal revision checks. Do not reuse
-one journal for unrelated runs or share it between simultaneous processes.
+If a page's last record is `started`, `failed-or-uncertain`, `uncertain` or
+`uncertain-conflict`, resumption without manual review is blocked. The error lists
+every affected page, its latest journal status, any recorded reason, and instructions
+for review. No separate journal-processing command is necessary.
 
-To list the latest recorded non-success status per page using `jq`:
+Make sure the previous run and its outstanding requests have finished, then inspect
+each listed page's live wikitext and revision history/diffs:
+
+- **The intended edit saved, or its intended result is already present:** Add
+  `--confirmed-saved 'PAGE TITLE'` (using the exact journal title). Repeat this
+  option for each confirmed page. The resume operation appends a
+  `recovered-saved` record with a manual-confirmation detail; these pages are
+  skipped without re-running their transformations. A title already recorded
+  as saved is accepted as a no-op on subsequent resumes.
+- **The edit did not save and is still appropriate:** No individual flag is
+  needed; the script retrieves fresh text and re-runs the transformation.
+- **The page changed in the meantime, or the outcome remains unknown:** Inspect
+  the intervening edits. Do not resume until it is safe to re-run the transformation
+  or the intended edit has been resolved manually. If the page must be omitted,
+  prepare a new selection and journal rather than falsely marking it saved.
+
+After reviewing **all** listed pages, repeat the original command with
+`--resume-edits --reviewed-uncertain`, plus any `--confirmed-saved` options.
+Both review flags are manual assertions, not automatic verification of a live
+revision. Normal revision checks remain in force for pages being retried.
+Do not reuse one journal for unrelated runs or share it between simultaneous processes.
+
+For other journal analysis, the following optional `jq` command lists the latest
+recorded non-success status per page:
 
 ```sh
 jq -s 'group_by(.title) | map(last) | .[] | select(.status != "saved" and .status != "recovered-saved")' edits.jsonl
