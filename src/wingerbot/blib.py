@@ -658,7 +658,7 @@ def concurrent_do_edit(args, index, title, process, preloaded=None):
 
 
 def submit_concurrent_edit(pool, args, index, title, process, preloaded=None):
-    if getattr(args, "serial_process", False):
+    if args.serial_process:
         pool.submit_serial(title, lambda: prepare_concurrent_edit(args, index, title, process, preloaded))
     else:
         pool.submit(title, lambda: concurrent_do_edit(args, index, title, process, preloaded))
@@ -682,7 +682,7 @@ def prepare_concurrent_edit(args, index, title, process, preloaded=None):
         timestamp = page.latest_revision.timestamp
         if not revision:
             raise RuntimeError("Missing base revision")
-    elif not getattr(args, "allow_page_creation", False):
+    elif not args.allow_page_creation:
         p.msg("Skipping missing page")
         return "skipped"
     with concurrent_edit.timed("process"), concurrent_edit.processing_callback():
@@ -1485,10 +1485,24 @@ def create_argparser(
         )
     parser.add_argument("--preload", type=int, choices=range(1, 501), metavar="N",
                         help="Batch reads from live page sources (read-only, no --jobs)")
-    if supports_concurrent_edits:
-        concurrent_edit.add_arguments(parser)
-        if supports_concurrent_edits == "serial":
-            parser.set_defaults(concurrent_serial_only=True)
+    # Some scripts omit the stdin or page-source options; the shared
+    # driver's validation still needs their defaults. Page creation remains
+    # disabled unless a script explicitly exposes and enables that option.
+    parser.set_defaults(
+        stdin=False,
+        find_regex=False,
+        begin_end=False,
+        only_lang=None,
+        find_regex_output=False,
+        prefix_pages="-",
+        prefix_namespace=None,
+        no_track_seen=False,
+        allow_page_creation=False,
+    )
+    concurrent_edit.add_arguments(
+        parser, enabled=bool(supports_concurrent_edits),
+        serial_only=supports_concurrent_edits == "serial",
+    )
     return parser
 
 
@@ -1669,24 +1683,22 @@ def do_pagefile_cats_refs(args, *pos, **kwargs):
     concurrent_edit.validate_arguments(args)
     # no_fetch_text is the seventh positional argument after args.
     no_fetch_text = kwargs.get("no_fetch_text") or (len(pos) > 6 and pos[6])
-    if getattr(args, "preload", None):
-        if args.save or getattr(args, "jobs", None) is not None or any(
-            getattr(args, flag, False) for flag in ("stdin", "find_regex", "begin_end")
-        ):
+    if args.preload:
+        if args.save or args.jobs is not None or args.stdin or args.find_regex or args.begin_end:
             raise ValueError("--preload requires read-only live page sources without --save or --jobs")
         if no_fetch_text:
             raise ValueError("--preload requires fetching page text; omit it for title-only enumeration")
-        if getattr(args, "prefix_pages", "-") != "-" and not getattr(args, "prefix_namespace", None):
+        if args.prefix_pages != "-" and not args.prefix_namespace:
             raise ValueError("--prefix-pages requires --prefix-namespace (e.g. 0 for mainspace)")
-    if getattr(args, "jobs", None) is None:
-        if getattr(args, "preload", None):
+    if args.jobs is None:
+        if args.preload:
             from pywikibot.comms import http
             with concurrent_edit.serial_preload_timings(http, errmsg):
                 return _do_pagefile_cats_refs(args, *pos, **kwargs)
         return _do_pagefile_cats_refs(args, *pos, **kwargs)
-    if any(getattr(args, flag, False) for flag in ("stdin", "find_regex", "begin_end", "find_regex_output")):
+    if args.stdin or args.find_regex or args.begin_end or args.find_regex_output:
         raise ValueError("Concurrent mode supports live page sources only")
-    if getattr(args, "no_track_seen", False):
+    if args.no_track_seen:
         raise ValueError("Concurrent editing requires tracking seen pages")
     if no_fetch_text:
         raise ValueError("Concurrent editing requires fetching the full base revision")
@@ -1797,7 +1809,7 @@ def _do_pagefile_cats_refs(
 
         if not already_filtered and page_should_be_filtered_out(pagetitle, errandpagemsg):
             return None
-        if hasattr(args, "only_lang") and args.only_lang:
+        if args.only_lang:
             retval = find_lang_section_for_only_lang(text, args.only_lang, pagemsg)
             if retval is None:
                 return None
@@ -1849,8 +1861,8 @@ def _do_pagefile_cats_refs(
         else:
             dispatch_page(index, page)
 
-    edit_preload = getattr(args, "edit_preload", None)
-    read_preload = getattr(args, "preload", None)
+    edit_preload = args.edit_preload
+    read_preload = args.preload
     preload_size = edit_preload or read_preload
     pending_preload = []
     pending_titles = set()
@@ -1914,7 +1926,7 @@ def _do_pagefile_cats_refs(
                 do_edit(args, index, page, do_process_page, no_fetch_text=no_fetch_text,
                         assign_dry_run_text=not preloaded)
 
-    if hasattr(args, "stdin") and (args.stdin or args.find_regex or args.begin_end):
+    if args.stdin or args.find_regex or args.begin_end:
         pages_to_filter = None
         if args.pages:
             pages_to_filter = set(split_arg(args.pages, canonicalize=canonicalize_pagename))

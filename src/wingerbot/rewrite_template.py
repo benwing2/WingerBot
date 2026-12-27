@@ -17,7 +17,7 @@ template_alias_to_canonical_for_rename = {}
 
 
 def rename_template_and_subpage(p, old_name, new_name):
-    if getattr(args, "jobs", None) is not None:
+    if args.jobs is not None:
         raise RuntimeError("Template page moves are not supported in concurrent mode")
     template_page = pywikibot.Page(site, "Template:%s" % old_name)
     rename_comment = args.comment

@@ -217,9 +217,7 @@ def main(argv=None):
         else:
             if args.preload:
                 parser.error("--preload requires read-only live page sources, not directive-only input; use --edit-preload with --jobs")
-            if args.jobs is not None and any(
-                getattr(args, flag, False) for flag in ("stdin", "find_regex", "begin_end", "find_regex_output")
-            ):
+            if args.jobs is not None and (args.stdin or args.find_regex or args.begin_end or args.find_regex_output):
                 parser.error("Concurrent editing supports live pages only")
 
             def candidate_changes():

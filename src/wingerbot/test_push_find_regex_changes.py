@@ -3,7 +3,6 @@
 Use in-memory wiki pages and stand-ins for the two external packages so
 importing blib cannot log in or contact a wiki.
 """
-from argparse import Namespace
 from contextlib import contextmanager, redirect_stderr, redirect_stdout
 from io import StringIO
 from pathlib import Path
@@ -435,12 +434,76 @@ class PushFindRegexTests(unittest.TestCase):
         args = parser.parse_args(['--jobs', '3', '--edit-preload', '10', '--save', '--pages', 'a'])
         self.assertEqual(args.jobs, 3)
         self.assertEqual(args.edit_preload, 10)
-        args = self.blib.create_argparser('example', no_beginning_line=True).parse_args([])
-        self.assertFalse(hasattr(args, 'jobs'))
         with self.assertRaisesRegex(ValueError, 'requires --jobs'):
             self.blib.do_pagefile_cats_refs(
-                Namespace(jobs=None, edit_journal='journal', save=True), None, None, lambda p: None)
+                parser.parse_args(['--edit-journal', 'journal', '--save']), None, None, lambda p: None)
 
+    def test_shared_argument_defaults_keep_options_opt_in(self):
+        concurrent_options = (
+            '--jobs', '--edit-preload', '--edit-journal', '--serial-process',
+            '--trace-concurrent', '--resume-edits', '--reviewed-uncertain',
+            '--confirmed-saved', '--skip-abusefilter-warnings', '--stop-on-page-failure',
+        )
+        expected = dict(
+            jobs=None, edit_preload=None, serial_process=False, trace_concurrent=False,
+            edit_journal=None, resume_edits=False, reviewed_uncertain=False,
+            confirmed_saved=None, skip_abusefilter_warnings=False, stop_on_page_failure=False,
+            stdin=False, find_regex=False, begin_end=False, only_lang=None,
+            find_regex_output=False, prefix_pages='-', prefix_namespace=None,
+            no_track_seen=False, allow_page_creation=False, preload=None,
+        )
+        for supports in (False, True, "serial"):
+            for omitted in ({}, dict(no_include_stdin=True, no_include_pagefile=True)):
+                with self.subTest(supports=supports, omitted=omitted):
+                    parser = self.blib.create_argparser(
+                        'example', no_beginning_line=True, supports_concurrent_edits=supports, **omitted)
+                    args = parser.parse_args([])
+                    for name, value in expected.items():
+                        self.assertEqual(vars(args)[name], value, name)
+                    self.assertEqual(args.concurrent_serial_only, supports == "serial")
+                    self.blib.concurrent_edit.validate_arguments(args)
+                    help_text = parser.format_help()
+                    for flag in concurrent_options:
+                        # A disabled option may still be mentioned by another
+                        # option's help (e.g. "--preload ... no --jobs").
+                        listed = re.search(r"^  " + re.escape(flag) + r"(?=\s|,|$)", help_text, re.M)
+                        self.assertEqual(bool(listed), bool(supports), flag)
+                    if not supports:
+                        with redirect_stderr(StringIO()):
+                            for flags in (['--jobs', '2'], ['--edit-preload', '2'],
+                                          ['--edit-journal', 'journal'], ['--trace-concurrent'],
+                                          ['--serial-process'], ['--resume-edits'],
+                                          ['--reviewed-uncertain'], ['--confirmed-saved', 'a'],
+                                          ['--skip-abusefilter-warnings'], ['--stop-on-page-failure']):
+                                with self.assertRaises(SystemExit):
+                                    parser.parse_args(flags)
+                    with redirect_stderr(StringIO()), self.assertRaises(SystemExit):
+                        parser.parse_args(['--allow-page-creation'])
+                    if omitted:
+                        with redirect_stderr(StringIO()):
+                            for flags in (['--stdin'], ['--find-regex'], ['--begin-end'],
+                                          ['--only-lang', 'English'], ['--find-regex-output'],
+                                          ['--prefix-pages', 'a'], ['--no-track-seen']):
+                                with self.assertRaises(SystemExit):
+                                    parser.parse_args(flags)
+
+
+
+    def test_legacy_driver_without_stdin_or_concurrency_options(self):
+        parser = self.blib.create_argparser(
+            'example', no_beginning_line=True, no_include_stdin=True)
+        for preload in ([], ['--preload', '2']):
+            with self.subTest(preload=preload):
+                site = FakeSite({'a': 'old', 'b': 'old'})
+                args = parser.parse_args(['--pages', 'a,b', *preload])
+                calls = []
+                with redirect_stdout(StringIO()), redirect_stderr(StringIO()), \
+                        patch.object(self.blib, 'site', site):
+                    self.blib.do_pagefile_cats_refs(
+                        args, None, None, lambda p: calls.append((p.title, p.text)))
+                self.assertEqual(calls, [('a', 'old'), ('b', 'old')])
+                self.assertEqual(site.preloads, [(('a', 'b'), 2, False)] if preload else [])
+                self.assertEqual(site.saves, [])
 
     def run_driver(self, site, callback, flags, *, journal=None, **kwargs):
         concurrent = self.blib.concurrent_edit

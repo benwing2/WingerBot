@@ -930,29 +930,27 @@ class Pool:
 
 def validate_arguments(args):
     """Don't silently ignore journal/preload options on the legacy path."""
-    jobs = getattr(args, "jobs", None)
-    if getattr(args, "reviewed_uncertain", False) and not getattr(args, "resume_edits", False):
+    jobs = args.jobs
+    if args.reviewed_uncertain and not args.resume_edits:
         raise ValueError("--reviewed-uncertain requires --resume-edits")
-    if getattr(args, "confirmed_saved", None) and not (
-            getattr(args, "resume_edits", False) and getattr(args, "reviewed_uncertain", False)):
+    if args.confirmed_saved and not (args.resume_edits and args.reviewed_uncertain):
         raise ValueError("--confirmed-saved requires --resume-edits and --reviewed-uncertain")
-    if getattr(args, "resume_edits", False) and not getattr(args, "edit_journal", None):
+    if args.resume_edits and not args.edit_journal:
         raise ValueError("--resume-edits requires --edit-journal")
-    if getattr(args, "edit_journal", None) and (jobs is None or not args.save):
+    if args.edit_journal and (jobs is None or not args.save):
         raise ValueError("--edit-journal requires --jobs and --save")
-    if getattr(args, "edit_preload", None) and (jobs is None or getattr(args, "preload", None)):
+    if args.edit_preload and (jobs is None or args.preload):
         raise ValueError("--edit-preload requires --jobs and cannot be combined with --preload")
-    if jobs is not None and getattr(args, "concurrent_serial_only", False):
+    if jobs is not None and args.concurrent_serial_only:
         args.serial_process = True
-    if getattr(args, "serial_process", False):
+    if args.serial_process:
         if jobs is None:
             raise ValueError("--serial-process requires --jobs")
-        if getattr(args, "resume_edits", False):
+        if args.resume_edits:
             raise ValueError("--serial-process cannot resume a journal: skipped callbacks may change accumulated state")
-    if jobs is None and (getattr(args, "skip_abusefilter_warnings", False)
-                         or getattr(args, "stop_on_page_failure", False)):
+    if jobs is None and (args.skip_abusefilter_warnings or args.stop_on_page_failure):
         raise ValueError("Concurrent failure-handling options require --jobs")
-    if getattr(args, "trace_concurrent", False) and jobs is None:
+    if args.trace_concurrent and jobs is None:
         raise ValueError("--trace-concurrent requires --jobs")
 
 
@@ -961,7 +959,7 @@ def editing(args, site, report):
     import pywikibot
     from pywikibot.comms import http
     validate_arguments(args)
-    if getattr(args, "jobs", None) is None:
+    if args.jobs is None:
         yield None
         return
     if pywikibot.__version__ != '11.10.0':
@@ -974,13 +972,13 @@ def editing(args, site, report):
     original = http.session
     stopped = threading.Event()
     metrics = Metrics()
-    tracer = Trace(getattr(args, "trace_concurrent", False))
+    tracer = Trace(args.trace_concurrent)
     sessions = Sessions(original, stopped, metrics, tracer, max_requests=args.jobs,
-                        retry_abusefilter_warnings=not getattr(args, 'skip_abusefilter_warnings', False))
+                        retry_abusefilter_warnings=not args.skip_abusefilter_warnings)
     journal = Journal(args.edit_journal, args.resume_edits, args.reviewed_uncertain,
-                      getattr(args, 'confirmed_saved', None) or ()) if args.edit_journal else None
+                      args.confirmed_saved or ()) if args.edit_journal else None
     pool = Pool(args.jobs, stopped, report, metrics, journal, tracer,
-                stop_on_page_failure=getattr(args, 'stop_on_page_failure', False))
+                stop_on_page_failure=args.stop_on_page_failure)
     http.session = sessions
     try:
         try:
@@ -1008,7 +1006,26 @@ def editing(args, site, report):
             journal.close()
 
 
-def add_arguments(parser):
+def add_arguments(parser, *, enabled=True, serial_only=False):
+    # Every shared-driver Namespace has these attributes, even when the
+    # script has not opted in to the concurrency options. Preserve the
+    # existing preload default (or None for a standalone parser).
+    parser.set_defaults(
+        preload=parser.get_default('preload'),
+        jobs=None,
+        edit_preload=None,
+        serial_process=False,
+        concurrent_serial_only=serial_only,
+        trace_concurrent=False,
+        edit_journal=None,
+        resume_edits=False,
+        reviewed_uncertain=False,
+        confirmed_saved=None,
+        skip_abusefilter_warnings=False,
+        stop_on_page_failure=False,
+    )
+    if not enabled:
+        return
     parser.add_argument('--trace-concurrent', action='store_true', help='Immediate timestamped worker and HTTP diagnostics')
     parser.add_argument('--jobs', type=int, choices=range(1, 51), default=None,
                         help='Concurrent page workers (experimental; omit for legacy path)')
@@ -1019,7 +1036,7 @@ def add_arguments(parser):
                         help='Skip warning-only filter rejections instead of acknowledging once')
     parser.add_argument('--stop-on-page-failure', action='store_true',
                         help='Stop after a rejected, conflicting, deferred or uncertain page')
-    parser.add_argument('--confirmed-saved', action='append', default=[], metavar='TITLE',
+    parser.add_argument('--confirmed-saved', action='append', metavar='TITLE',
                         help='On reviewed resume, mark this exact journal title as already saved (repeatable)')
     parser.add_argument('--resume-edits', action='store_true', help='Skip confirmed saves in ledger; same inputs only')
     parser.add_argument('--reviewed-uncertain', action='store_true', help='Allow revalidation of uncertain pages after manual review')

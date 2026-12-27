@@ -275,6 +275,11 @@ class Tests(unittest.TestCase):
                                           '--confirmed-saved', 'усын', '--confirmed-saved', 'Title with spaces'])
         validate_arguments(args)
         self.assertEqual(args.confirmed_saved, ['усын', 'Title with spaces'])
+        # Standalone parsers may omit --preload.
+        args = parser.parse_args(['--jobs', '2', '--edit-preload', '10'])
+        validate_arguments(args)
+        self.assertIsNone(args.preload)
+        self.assertIsNone(args.confirmed_saved)
 
     def test_backoff_cancel(self):
         stopped = threading.Event()
